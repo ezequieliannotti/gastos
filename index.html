@@ -264,6 +264,10 @@ table.presu tr.sub td { font-weight: 600; background: var(--surface-2); }
 table.presu tr.sub td:first-child, table.presu tr.queda td:first-child { position: sticky; left: 0; z-index: 1; }
 table.presu tr.queda td { font-weight: 700; font-size: 15px; border-top: 2px solid var(--text); background: var(--surface); }
 table.presu tr.addrow td { border-bottom: none; }
+table.presu tr.dormidas td { background: var(--surface-2); font-size: 13px; }
+table.presu tr.dormidas button { position: sticky; left: 8px; }
+table.presu tr.dormidas .dormtxt { font-size: 11.5px; padding-left: 10px; }
+table.presu tr.dormida .nom { color: var(--muted); }
 table.presu .seclbl, table.presu tr.addrow button { position: sticky; left: 8px; }
 table.presu th .ghost { padding: 0 4px; font-size: 12px; }
 /* phone: lists instead of wide tables */
@@ -1815,13 +1819,18 @@ function renderPresuCelu() {
     <div class="card">`;
   for (const [tipo, titulo, mas] of SECCIONES) {
     h += `<div class="lsec">${titulo}</div>`;
-    for (const f of state.presu.filas.filter(x => x.tipo === tipo)) {
+    const filas = state.presu.filas.filter(x => x.tipo === tipo);
+    // sleeping rows with nothing in the month shown fold away (they add 0 to it anyway)
+    const ocultas = filas.filter(f => filaDormida(f) && !valorManual(k, f.id));
+    for (const f of filas) {
+      if (ocultas.includes(f) && !ui.presuDormidas) continue;
       const man = valorManual(k, f.id), au = f.auto ? autoTarjeta(k, f.auto) : null;
       h += `<div class="lrow"><div class="lnom">${esc(f.nombre)}${f.auto ? ' <span class="tag mem">auto</span>' : ''}${selectCatFila(f)}</div>
         <input type="text" inputmode="decimal" class="lval ${f.auto && man === null && au !== null ? 'esauto' : ''} ${f.auto && man !== null ? 'override' : ''}" data-focus="p|${k}|${f.id}"
           value="${man !== null ? fmtCelda(Math.round(man)) : ''}" data-exact="${man !== null && man !== Math.round(man) ? fmtCelda(man) : ''}" placeholder="${au !== null ? fmtCelda(Math.round(au)) : ''}"
           enterkeyhint="next" oninput="tipeoPresu(this,'${k}','${f.id}')" onchange="setPresu('${k}','${f.id}',this.value)" onfocus="if(this.dataset.exact)this.value=this.dataset.exact"></div>`;
     }
+    if (ocultas.length) h += `<div class="ladd"><button class="small ghost" onclick="ui.presuDormidas=!ui.presuDormidas;render()">${ui.presuDormidas ? '▴ Ocultar' : '▾ Ver'} ${ocultas.length} poco usado${ocultas.length === 1 ? '' : 's'}</button> <span class="muted" style="font-size:12.5px">sin montos en ${MESES_DORMIDA} meses</span></div>`;
     h += `<div class="ladd"><button class="small ghost" onclick="agregarFila('${tipo}')">${mas}</button></div>
       <div class="lrow ltot"><span>Total ${titulo.toLowerCase()}</span><span>${$0(t[tipo])}</span></div>`;
   }
@@ -2227,6 +2236,21 @@ function valorPresu(k, f) {
   if (f.auto) return autoTarjeta(k, f.auto) || 0;
   return 0;
 }
+// A row "sleeps" when it had amounts before but none in the last 3 months (this one included)
+// nor in later months. It still counts in every total; it is only folded away to keep the list short.
+const MESES_DORMIDA = 3;
+function filaDormida(f) {
+  if (f.auto) return false;
+  const hoy = new Date(), desde = new Date(hoy.getFullYear(), hoy.getMonth() - (MESES_DORMIDA - 1), 1);
+  const corte = mesKey(desde.getFullYear(), desde.getMonth() + 1);
+  let antes = false;
+  for (const [k, vs] of Object.entries(state.presu.valores)) {
+    if (!vs || !vs[f.id]) continue;
+    if (k >= corte) return false;
+    antes = true;
+  }
+  return antes;   // a new row with nothing yet stays in sight
+}
 function totalesPresu(k) {
   const t = { ingreso: 0, gasto: 0, ahorro: 0 };
   for (const f of state.presu.filas) t[f.tipo] += valorPresu(k, f);
@@ -2401,9 +2425,12 @@ function renderPresu() {
   for (const [tipo, titulo, mas] of SECCIONES) {
     const filas = state.presu.filas.filter(f => f.tipo === tipo);
     h += `<tr class="sec"><td colspan="${ks.length + 3}"><span class="seclbl">${titulo}</span></td></tr>`;
+    const dormidas = filas.filter(filaDormida), verDorm = !!ui.presuDormidas;
     for (const f of filas) {
+      const dorm = dormidas.includes(f);
+      if (dorm && !verDorm) continue;
       const vals = ks.map(k => valorPresu(k, f));
-      h += `<tr><td class="concepto"><div class="fila">
+      h += `<tr class="${dorm ? 'dormida' : ''}"><td class="concepto"><div class="fila">
           <input type="text" class="nom" value="${esc(f.nombre)}" onchange="renombrarFila('${f.id}',this.value)" title="${f.auto ? 'Se completa sola con tu parte de la ' + f.auto : 'Renombrar'}">
           <button class="small ghost" title="Subir" onclick="moverFila('${f.id}',-1)">↑</button><button class="small ghost" title="Bajar" onclick="moverFila('${f.id}',1)">↓</button>
           ${f.auto ? '<span class="tag mem" title="Automático desde los resúmenes">auto</span>' : `<button class="small ghost danger" title="Borrar fila" onclick="borrarFila('${f.id}')">✕</button>`}
@@ -2416,6 +2443,13 @@ function renderPresu() {
             oninput="tipeoPresu(this,'${k}','${f.id}')" onchange="setPresu('${k}','${f.id}',this.value)" onfocus="if(this.dataset.exact)this.value=this.dataset.exact;this.select()"></td>`;
         }).join('') +
         `<td class="n"><b>${$0(vals.reduce((a, b) => a + b, 0))}</b></td><td class="n muted">${$0(prom(vals))}</td></tr>`;
+    }
+    if (dormidas.length) {
+      // one row standing for the sleeping ones, with their sums, so nothing is lost from sight
+      const dv = ks.map(k => dormidas.reduce((a, f) => a + valorPresu(k, f), 0));
+      h += `<tr class="dormidas"><td class="concepto"><button class="small ghost" onclick="ui.presuDormidas=!ui.presuDormidas;render()" title="${esc(dormidas.map(f => f.nombre).join(', '))}">
+          ${verDorm ? '▴ Ocultar' : '▾ Ver'} ${dormidas.length} poco usado${dormidas.length === 1 ? '' : 's'}</button><div class="muted dormtxt">sin montos en los últimos ${MESES_DORMIDA} meses</div></td>
+        ${dv.map(v => `<td class="n muted">${v ? $0(v) : ''}</td>`).join('')}<td class="n muted">${$0(dv.reduce((a, b) => a + b, 0))}</td><td class="n muted">${$0(prom(dv))}</td></tr>`;
     }
     h += `<tr class="addrow"><td colspan="${ks.length + 3}"><button class="small ghost" onclick="agregarFila('${tipo}')">${mas}</button></td></tr>`;
     const st = ks.map(k => tots[k][tipo]);
