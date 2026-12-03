@@ -1520,6 +1520,13 @@ function textoPersona(mk, pid) {
   const tarjetas = ordenTarjetas([...new Set(gs.map(g => g.tarjeta))]);
   // due date of each card's statement, when it was read from the PDF
   const vence = tj => { const r = mes.resumenes && mes.resumenes[tj]; return r && r.vencimiento ? ` (vence ${fechaObj(r.vencimiento)})` : ''; };
+  // what was paid on each card and what is left, so the payment is not only in the grand total
+  const pagoTj = tj => {
+    const pago = pagosDe(mes, pid, tj).reduce((a, x) => a + x.monto, 0);
+    if (pago < 0.005) return '';
+    const falta = (porT[tj] || 0) - pago;
+    return `   ↳ pagaste ${$(pago)} · ${falta >= 0.005 ? 'falta ' + $(falta) : falta <= -0.5 ? 'a favor ' + $(-falta) : 'pagada ✓'}\n`;
+  };
   let t = `Gastos de ${nombre(pid)} – ${mesNombre(mk)}\n`;
   for (const tj of tarjetas) {
     t += `\n*${nombreTarjeta(tj).toUpperCase()}*\n`;
@@ -1531,9 +1538,10 @@ function textoPersona(mk, pid) {
       t += '\n';
     }
     t += `Subtotal ${nombreTarjeta(tj)}: ${$(porT[tj] || 0)}${vence(tj)}\n`;
+    if (tarjetas.length === 1) t += pagoTj(tj);
   }
   t += '\n';
-  if (tarjetas.length > 1) t += tarjetas.map(tj => `${nombreTarjeta(tj)}: ${$(porT[tj] || 0)}${vence(tj)}`).join('\n') + '\n';
+  if (tarjetas.length > 1) t += tarjetas.map(tj => `${nombreTarjeta(tj)}: ${$(porT[tj] || 0)}${vence(tj)}\n${pagoTj(tj)}`).join('');
   t += `*TOTAL: ${$(totalesMes(mes)[pid] || 0)}*`;
   const e = estadoPago(mes, pid, totalesPorTarjeta(mes));
   if (e.cobrado > 0) t += `\nYa pagaste: ${$(e.cobrado)}\n*${e.falta >= 0.005 ? 'FALTA: ' + $(e.falta) : 'PAGADO ✓'}*`;
