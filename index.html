@@ -1583,6 +1583,7 @@ function render() {
   if (ui.tab === 'stats') dibujarStats();
   if (ui.tab === 'presu') dibujarPresu();
   if (ui.tab === 'viajes') dibujarViajes();
+  if (ui.tab === 'mov') dibujarMov();
   if (foco) { const el = main.querySelector(`[data-focus="${foco}"]`); if (el) { el.focus(); if (el.select) el.select(); } }
 }
 function bannerArchivo() {
@@ -1760,7 +1761,7 @@ function renderMes(mk) {
   const fp = ui.filtroPersona && ui.filtroPersona !== NO_CONTAR ? ui.filtroPersona : null;
   const sumaVista = gs.reduce((a, g) => a + montoPesos(g, mes) * (fp ? fracDe(g, fp) : partes(g).reduce((x, q) => x + q.frac, 0)), 0);
 
-  h += `<div class="card"><h2>Movimientos <span class="sub">Cambiá "De quién" para pasarle el gasto a otra persona${nCambiados ? ` · ${nCambiados} reasignado(s), resaltados` : ''}</span></h2>
+  h += `<div class="card" id="movCard"><h2>Movimientos <span class="sub">Cambiá "De quién" para pasarle el gasto a otra persona${nCambiados ? ` · ${nCambiados} reasignado(s), resaltados` : ''}</span></h2>
     <div class="toolbar">
       <select onchange="ui.filtroPersona=this.value;render()"><option value="">Todas las personas</option>${personasOrden().map(p => `<option value="${p.id}" ${ui.filtroPersona === p.id ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}<option value="${NO_CONTAR}" ${ui.filtroPersona === NO_CONTAR ? 'selected' : ''}>No contar</option></select>
       <select onchange="ui.filtroTarjeta=this.value;render()"><option value="">Todas las tarjetas</option>${tarjetas.map(t => `<option ${ui.filtroTarjeta === t ? 'selected' : ''}>${t}</option>`).join('')}</select>
@@ -1799,7 +1800,87 @@ function renderMes(mk) {
       <select name="de">${personasOrden().map(p => `<option value="${p.id}" ${p.id === ui.manDe ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}</select>
       <button class="primary" type="submit">Agregar</button>
     </form></div>`;
-  return h;
+  return h + cardCatMes(mk);
+}
+// ===== Movimientos: the month by category, for everyone or for the person picked above =====
+function datosCatMes(mk) {
+  const mes = state.meses[mk], fp = ui.filtroPersona && ui.filtroPersona !== NO_CONTAR ? ui.filtroPersona : null;
+  const t = {};
+  if (ui.filtroPersona !== NO_CONTAR) for (const g of mes.gastos) {
+    if (ui.filtroTarjeta && g.tarjeta !== ui.filtroTarjeta) continue;
+    const f = fp ? fracDe(g, fp) : partes(g).reduce((a, q) => a + q.frac, 0);
+    if (!f) continue;
+    const k = g.cat || '_sin';
+    t[k] = (t[k] || 0) + montoPesos(g, mes) * f;
+  }
+  const cats = Object.keys(t).filter(c => Math.abs(t[c]) >= 0.5).sort((a, b) => t[b] - t[a]);
+  return { fp, t, cats, tot: cats.reduce((a, c) => a + t[c], 0) };
+}
+const nomCatMes = c => c === '_sin' ? 'Sin categoría' : c;
+function colorCatMes(cats, c) {
+  if (c === '_sin') return cssVar('--s-other');
+  return cssVar(PALETA_CAT_VIAJE[cats.filter(x => x !== '_sin').indexOf(c)] || '--s-other');
+}
+function htmlSumaCatMes(d) {
+  const c = ui.filtroCat;
+  if (!c || d.t[c] === undefined) return '<span class="muted">Tocá una categoría para ver solo esos gastos en la lista de arriba</span>';
+  const n = d.tot > 0 ? Math.round(d.t[c] / d.tot * 100) : 0;
+  return `<b>${esc(nomCatMes(c))}</b>: <b>${$(d.t[c])}</b> <span class="muted">· ${n}% del total</span> <button class="small ghost" onclick="tocarCatMes('${esc(c)}')">Ver todas</button>`;
+}
+function cardCatMes(mk) {
+  const d = datosCatMes(mk);
+  if (!d.cats.length) return '';
+  const quien = d.fp ? 'de ' + esc(nombre(d.fp)) : 'de todos';
+  return `<div class="card" id="catMesCard"><h2>Por categoría <span class="sub">${quien}${ui.filtroTarjeta ? ' · ' + esc(nombreTarjeta(ui.filtroTarjeta)) : ''} · total ${$(d.tot)}${d.fp ? '' : ' · tocá una persona arriba para ver la suya'}</span></h2>
+    <div class="vcatsuma" aria-live="polite">${htmlSumaCatMes(d)}</div>
+    <div class="chartbox" style="height:${Math.max(150, d.cats.length * 30 + 40)}px"><canvas id="chMesCat"></canvas></div></div>`;
+}
+// Tapping a category filters the list; the chart stays where it was on screen.
+function tocarCatMes(c) {
+  const a = document.getElementById('chMesCat'), antes = a ? a.getBoundingClientRect().top : 0;
+  ui.filtroCat = ui.filtroCat === c ? '' : c;
+  render();
+  const b = document.getElementById('chMesCat');
+  if (a && b) window.scrollBy(0, b.getBoundingClientRect().top - antes);
+}
+// Horizontal bars: the % goes just past the end of each bar, in the muted text color.
+const pctAlLado = { id: 'pctAlLado', afterDatasetsDraw(ch) {
+  const c = ch.ctx, d = ch.data.datasets[0];
+  if (!d || !d.pct) return;
+  c.save(); c.font = `600 11px ${Chart.defaults.font.family || 'sans-serif'}`; c.textBaseline = 'middle'; c.fillStyle = cssVar('--muted');
+  ch.getDatasetMeta(0).data.forEach((b, i) => {
+    if (!(d.data[i] > 0)) return;
+    const t = txtPct(d.pct[i]), w = c.measureText(t).width;
+    // no room past the end: write it inside, right-aligned
+    if (b.x + 6 + w <= ch.chartArea.right) { c.textAlign = 'left'; c.fillText(t, b.x + 6, b.y); }
+    else { c.textAlign = 'right'; c.fillStyle = '#ffffff'; c.fillText(t, b.x - 6, b.y); c.fillStyle = cssVar('--muted'); }
+  });
+  c.restore();
+} };
+function dibujarMov() {
+  charts.forEach(c => c.destroy()); charts = [];
+  const cv = document.getElementById('chMesCat');
+  if (typeof Chart === 'undefined' || !cv || !ui.mes) return;
+  const d = datosCatMes(ui.mes), grid = cssVar('--grid');
+  Chart.defaults.color = cssVar('--muted'); Chart.defaults.animation.duration = 300;
+  const money = v => '$ ' + fmt0.format(Math.round(v));
+  const corto = v => Math.abs(v) >= 1e6 ? '$' + (v / 1e6).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + 'M' : '$' + fmt0.format(Math.round(v / 1000)) + 'k';
+  const pctDe = v => d.tot > 0 ? v / d.tot * 100 : 0;
+  const ch = new Chart(cv, {
+    type: 'bar',
+    data: { labels: d.cats.map(nomCatMes), datasets: [{ label: '', data: d.cats.map(c => d.t[c]), pct: d.cats.map(c => pctDe(d.t[c])),
+      backgroundColor: d.cats.map(c => colorCatMes(d.cats, c) + (!ui.filtroCat || ui.filtroCat === c ? '' : '40')),
+      borderRadius: 4, borderSkipped: 'start', maxBarThickness: 26 }] },
+    options: { indexAxis: 'y', maintainAspectRatio: false,
+      plugins: { legend: { display: false }, tooltip: { ...globoChart(), callbacks: { label: c => ` ${money(c.parsed.x)} · ${txtPct(pctDe(c.parsed.x))}` } } },
+      scales: { x: { grid: { color: grid }, border: { display: false }, beginAtZero: true, ticks: { callback: corto } },
+        y: { grid: { display: false }, border: { color: grid }, ticks: { color: cssVar('--text') } } } },
+    plugins: [pctAlLado]
+  });
+  charts.push(ch);
+  // the whole row is clickable, the name too (Chart.js only reports clicks inside the plot area)
+  cv.addEventListener('click', ev => { const c = filaCat({ y: ev.offsetY }, ch, d.cats); if (c) tocarCatMes(c); });
+  cv.addEventListener('mousemove', ev => { cv.style.cursor = filaCat({ y: ev.offsetY }, ch, d.cats) ? 'pointer' : ''; });
 }
 // ===== CELULAR (narrow screens get lists instead of wide tables) =====
 const mqCelu = matchMedia('(max-width: 900px)');
@@ -2117,7 +2198,13 @@ function dibujarStats() {
   }));
 }
 
-function filtrar(pid) { ui.filtroPersona = ui.filtroPersona === pid ? '' : pid; render(); }
+function filtrar(pid) {
+  ui.filtroPersona = ui.filtroPersona === pid ? '' : pid;
+  render();
+  // when the list is out of sight below the people, bring it up so the filter is seen
+  const c = document.getElementById('movCard');
+  if (ui.filtroPersona && c && c.getBoundingClientRect().top > innerHeight * 0.6) c.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
 
 // ===== CATEGORÍAS =====
 const CATEGORIAS_BASE = ['Supermercado', 'Comida y delivery', 'Combustible', 'Autopistas y transporte', 'Servicios (luz, gas, internet, cel)',
