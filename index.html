@@ -303,6 +303,16 @@ td.c input, .vpend input { width: 18px; height: 18px; accent-color: var(--warn);
 .mdesc { font-weight: 500; word-break: break-word; }
 .mamt { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .mmeta { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.busq { border: 1px solid var(--border); background: var(--surface-2); border-radius: var(--r-md); padding: 10px 12px; margin: 0 0 14px; }
+.busqhead { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; }
+.busqhead .ic { flex: none; margin-top: 2px; color: var(--accent); }
+.busqmes { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 6px; }
+.busqmes.on > summary { color: var(--accent); }
+.busqmes > summary { display: flex; gap: 10px; align-items: center; cursor: pointer; padding: 4px 0; font-size: 14px; }
+.busqmes > button { margin: 6px 0 2px; }
+.busqg { display: flex; gap: 10px; align-items: baseline; padding: 5px 0 5px 14px; font-size: 13.5px; }
+.busqg .bdesc { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.busqg b { white-space: nowrap; }
 .msel { display: flex; gap: 6px; margin-top: 8px; align-items: center; }
 .msel select { flex: 1; min-width: 0; max-width: none; font-size: 14px; }
 .lcard { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13.5px; }
@@ -1009,6 +1019,7 @@ const ICONOS = {
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   moon: '<path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/>',
   copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/>', pencil: '<path d="M4 20l1-4L16 5l3 3L8 19z"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
   x: '<path d="M6 6l12 12M18 6L6 18"/>', plus: '<path d="M12 5v14M5 12h14"/>',
   plane: '<path d="M17.8 19.2L16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/>', check: '<path d="M5 12l5 5 9-10"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   half: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>', swap: '<path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/>',
@@ -1751,7 +1762,7 @@ function renderMes(mk) {
   if (ui.filtroCat) gs = gs.filter(g => ui.filtroCat === '_sin' ? !g.cat : g.cat === ui.filtroCat);
   const catOpts = opcionesCat;
   const nSinCat = mes.gastos.filter(g => !g.cat && partes(g).length).length;
-  if (ui.buscar) { const q = ui.buscar.toLowerCase(); gs = gs.filter(g => (g.desc + ' ' + g.titular + ' ' + (g.nota || '')).toLowerCase().includes(q)); }
+  if (ui.buscar.trim()) { const q = sinTildes(ui.buscar.trim()); gs = gs.filter(g => coincideBusqueda(g, q)); }
   const orden = { consumos: 0, manual: 1, impuestos: 2 };
   gs.sort((a, b) => (orden[a.seccion] - orden[b.seccion]) || a.tarjeta.localeCompare(b.tarjeta) || a.fecha.localeCompare(b.fecha));
   const opts = sel => personasOrden().map(p => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('') +
@@ -1766,9 +1777,9 @@ function renderMes(mk) {
       <select onchange="ui.filtroPersona=this.value;render()"><option value="">Todas las personas</option>${personasOrden().map(p => `<option value="${p.id}" ${ui.filtroPersona === p.id ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}<option value="${NO_CONTAR}" ${ui.filtroPersona === NO_CONTAR ? 'selected' : ''}>No contar</option></select>
       <select onchange="ui.filtroTarjeta=this.value;render()"><option value="">Todas las tarjetas</option>${tarjetas.map(t => `<option ${ui.filtroTarjeta === t ? 'selected' : ''}>${t}</option>`).join('')}</select>
       <select onchange="ui.filtroCat=this.value;render()"><option value="">Todas las categorías</option><option value="_sin" ${ui.filtroCat === '_sin' ? 'selected' : ''}>Sin categoría${nSinCat ? ' (' + nSinCat + ')' : ''}</option>${state.categorias.map(c => `<option value="${esc(c)}" ${ui.filtroCat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
-      <input type="text" aria-label="Buscar" placeholder="Buscar comercio o nota…" value="${esc(ui.buscar)}" oninput="ui.buscar=this.value;clearTimeout(window._bt);window._bt=setTimeout(()=>{render();const i=document.querySelector('.toolbar input[type=text]');i.focus();i.setSelectionRange(i.value.length,i.value.length)},250)">
+      <input type="text" aria-label="Buscar" placeholder="Buscar en todos los meses…" value="${esc(ui.buscar)}" oninput="ui.buscar=this.value;clearTimeout(window._bt);window._bt=setTimeout(()=>{render();const i=document.querySelector('.toolbar input[type=text]');i.focus();i.setSelectionRange(i.value.length,i.value.length)},250)">
       <span class="sp"></span><span class="muted">${gs.length} movimientos · ${$(sumaVista)}${fp ? ' (parte de ' + esc(nombre(fp)) + ')' : ''}</span>
-    </div>
+    </div>${busquedaTodos(mk, fp)}
     ${esCelu() ? `<div>${gs.map(g => movCelu(mk, g, mes, opts, catOpts, fp)).join('') || '<p class="muted" style="text-align:center">No hay movimientos con estos filtros.</p>'}</div></div>` : `<div class="tablewrap"><table><thead><tr><th class="pc"></th><th>Fecha</th><th>Descripción</th><th>De quién</th><th>Categoría</th><th class="n">Total $</th><th></th></tr></thead><tbody>`}`;
   if (!esCelu()) for (const g of gs) {
     const changed = cambiado(g);
@@ -1801,6 +1812,36 @@ function renderMes(mk) {
       <button class="primary" type="submit">Agregar</button>
     </form></div>`;
   return h + cardCatMes(mk);
+}
+// ===== Movimientos: the search box also looks in every month =====
+const sinTildes = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const coincideBusqueda = (g, q) => sinTildes(g.desc + ' ' + (g.titular || '') + ' ' + (g.nota || '')).includes(q);
+function busquedaTodos(mkActual, fp) {
+  const q = sinTildes(ui.buscar.trim());
+  if (q.length < 2) return '';
+  const meses = [];
+  for (const k of mesesOrden().slice().reverse()) {
+    const mes = state.meses[k];
+    let gs = mes.gastos.filter(g => coincideBusqueda(g, q));
+    if (ui.filtroPersona) gs = gs.filter(g => esDe(g, ui.filtroPersona));
+    if (ui.filtroTarjeta) gs = gs.filter(g => g.tarjeta === ui.filtroTarjeta);
+    if (!gs.length) continue;
+    gs.sort((a, b) => a.fecha.localeCompare(b.fecha));
+    // with a person picked, only their part; otherwise the whole amount, as on the statement
+    const monto = g => montoPesos(g, mes) * (fp ? fracDe(g, fp) : 1);
+    meses.push({ k, mes, gs, monto, tot: gs.reduce((a, g) => a + monto(g), 0) });
+  }
+  const cuando = (ui.filtroPersona ? ' de ' + esc(nombre(ui.filtroPersona)) : '') + (ui.filtroTarjeta ? ' en ' + esc(nombreTarjeta(ui.filtroTarjeta)) : '');
+  if (!meses.length) return `<div class="busq"><div class="busqhead">${ic('search')}<span>"${esc(ui.buscar.trim())}"${cuando} no aparece en ningún mes.</span></div></div>`;
+  const n = meses.reduce((a, m) => a + m.gs.length, 0), tot = meses.reduce((a, m) => a + m.tot, 0);
+  const abrir = meses.length <= 3;
+  return `<div class="busq"><div class="busqhead">${ic('search')}<span><b>"${esc(ui.buscar.trim())}"</b>${cuando} en todos los meses: <b>${n} ${n === 1 ? 'vez' : 'veces'}</b> en <b>${meses.length} ${meses.length === 1 ? 'mes' : 'meses'}</b> · total <b>${$(tot)}</b></span></div>
+    ${meses.map(m => `<details class="busqmes ${m.k === mkActual ? 'on' : ''}" ${abrir ? 'open' : ''}>
+      <summary><span>${mesNombre(m.k)}${m.k === mkActual ? ' <span class="muted">(este mes)</span>' : ''}</span><span class="sp"></span><span class="muted">${m.gs.length} ${m.gs.length === 1 ? 'vez' : 'veces'}</span><b>${$(m.tot)}</b></summary>
+      ${m.gs.map(g => `<div class="busqg"><span class="muted">${fechaCorta(g.fecha)}</span><span class="bdesc">${esc(g.desc)}${g.cuota ? ' <span class="muted">· cuota ' + g.cuota + '</span>' : ''}
+        <span class="tag ${g.tarjeta.toLowerCase()}">${nombreTarjeta(g.tarjeta)}</span> <span class="muted">${esc(g.de === DIVIDIDO ? 'Dividido' : nombre(g.de))}</span></span><b class="${m.monto(g) < 0 ? 'neg' : ''}">${$(m.monto(g))}</b></div>`).join('')}
+      ${m.k === mkActual ? '' : `<button class="small ghost" onclick="cambiarMes('${m.k}')">Ir a ${mesNombre(m.k)} ›</button>`}
+    </details>`).join('')}</div>`;
 }
 // ===== Movimientos: the month by category, for everyone or for the person picked above =====
 function datosCatMes(mk) {
