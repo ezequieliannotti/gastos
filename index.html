@@ -182,6 +182,18 @@ tr:hover .pencil, .pencil:focus-visible { color: var(--text); }
 .pencil .ic { width: 16px; height: 16px; }
 .nota { margin-top: 3px; font-size: 13px; color: var(--warn); cursor: pointer; white-space: pre-wrap; }
 .nota:hover { text-decoration: underline; }
+td.celdanota { position: relative; }
+.notabtn { position: absolute; top: 0; right: 0; width: 14px; height: 14px; padding: 0; border: 0; background: none; cursor: pointer; opacity: 0; }
+.notabtn::before { content: ''; position: absolute; top: 2px; right: 2px; border-style: solid; border-width: 0 8px 8px 0; border-color: transparent var(--muted) transparent transparent; }
+tr:hover .notabtn, .notabtn:focus-visible { opacity: .7; }
+.connota .notabtn { opacity: 1; }
+.connota .notabtn::before { border-right-color: var(--warn); }
+.lnotabtn { flex: none; padding: 6px; color: var(--muted); }
+.lnotabtn.on { color: var(--warn); }
+.lnota { margin: -2px 0 6px; font-size: 12.5px; }
+.addnota { display: none; margin-top: 3px; padding: 2px 6px; font-size: 12.5px; color: var(--muted); }
+.addnota .ic { width: 13px; height: 13px; }
+tr:hover .addnota, .addnota:focus-visible { display: inline-flex; }
 .split { display: flex; flex-direction: column; gap: 1px; margin-top: 4px; font-size: 12.5px; color: var(--muted); cursor: pointer; }
 .split:hover { color: var(--accent); }
 .split .yo { color: var(--text); font-weight: 600; }
@@ -1031,6 +1043,7 @@ const ICONOS = {
   moon: '<path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/>',
   copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/>', pencil: '<path d="M4 20l1-4L16 5l3 3L8 19z"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
+  note: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>',
   x: '<path d="M6 6l12 12M18 6L6 18"/>', plus: '<path d="M12 5v14M5 12h14"/>',
   plane: '<path d="M17.8 19.2L16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/>', check: '<path d="M5 12l5 5 9-10"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   half: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>', swap: '<path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/>',
@@ -1278,7 +1291,7 @@ function asignar(mk, g, a) {
 }
 
 // ===== DIVIDIR UN GASTO =====
-function abrirDividir(mk, id) {
+function abrirDividir(mk, id, aNota) {
   const mes = state.meses[mk];
   const g = mes.gastos.find(x => x.id === id);
   const total = montoPesos(g, mes);
@@ -1317,6 +1330,7 @@ function abrirDividir(mk, id) {
     </div></div>`;
   document.body.appendChild(bg);
   if (actuales.length > 1) divCheck(total); else divIguales(total);
+  if (aNota) { const t = document.getElementById('divNota'); t.scrollIntoView({ block: 'center' }); t.focus(); }
 }
 const parseMonto = s => parseFloat(String(s).trim().replace(/\$/g, '').replace(/\./g, '').replace(',', '.'));
 // Manual expenses can change their amount inside the dialog.
@@ -1803,7 +1817,7 @@ function renderMes(mk) {
       <td>${fechaCorta(g.fecha)}</td>
       <td class="desc"><div>${esc(g.desc)}${g.seccion === 'impuestos' ? ' <span class="tag">impuesto</span>' : ''}${mem ? ' <span class="tag mem" title="Esta cuota se asigna sola en los próximos meses">↻ recordado</span>' : ''}</div>
         <div class="mmeta"><span class="tag ${g.tarjeta.toLowerCase()}">${nombreTarjeta(g.tarjeta)}</span>${g.cuota ? ' · cuota ' + g.cuota : ''}${tit ? ' · ' + esc(tit) : ''}</div>
-        ${g.nota ? `<div class="nota" onclick="abrirDividir('${mk}','${g.id}')" title="Editar nota">${esc(g.nota)}</div>` : ''}</td>
+        ${g.nota ? `<div class="nota" onclick="abrirDividir('${mk}','${g.id}')" title="Editar nota">${esc(g.nota)}</div>` : `<button class="small ghost addnota" onclick="abrirDividir('${mk}','${g.id}',true)">${ic('note')} Agregar nota</button>`}</td>
       <td><select class="who" aria-label="De quién" onchange="cambiarDe('${mk}','${g.id}',this.value)">${opts(g.de)}</select>${reparto}</td>
       <td><select class="cat ${g.cat ? '' : 'sincat'}" aria-label="Categoría" onchange="setCategoria('${mk}','${g.id}',this.value)">${catOpts(g.cat)}</select></td>
       <td class="n ${tot$ < 0 ? 'neg' : ''}"><b>${$(tot$)}</b>${g.usd ? `<div class="mmeta">U$S ${fmt.format(g.usd)}</div>` : ''}</td>
@@ -1933,7 +1947,7 @@ function busquedaTodos(mkActual, fp) {
   return `<div class="busq"><div class="busqhead">${ic('search')}<span><b>"${esc(ui.buscar.trim())}"</b>${cuando} en todos los meses: <b>${n} ${n === 1 ? 'vez' : 'veces'}</b> en <b>${meses.length} ${meses.length === 1 ? 'mes' : 'meses'}</b> · total <b>${$(tot)}</b></span></div>
     ${meses.map(m => `<details class="busqmes ${m.k === mkActual ? 'on' : ''}" ${abrir ? 'open' : ''}>
       <summary><span>${mesNombre(m.k)}${m.k === mkActual ? ' <span class="muted">(este mes)</span>' : ''}</span><span class="sp"></span><span class="muted">${m.gs.length} ${m.gs.length === 1 ? 'vez' : 'veces'}</span><b>${$(m.tot)}</b></summary>
-      ${m.gs.map(g => `<div class="busqg"><span class="muted">${fechaCorta(g.fecha)}</span><span class="bdesc">${esc(g.desc)}${g.cuota ? ' <span class="muted">· cuota ' + g.cuota + '</span>' : ''}
+      ${m.gs.map(g => `<div class="busqg"><span class="muted">${fechaCorta(g.fecha)}</span><span class="bdesc">${esc(g.desc)}${g.cuota ? ' <span class="muted">· cuota ' + g.cuota + '</span>' : ''}${g.nota ? ' <span class="nota" style="display:inline">· ' + esc(g.nota) + '</span>' : ''}
         <span class="tag ${g.tarjeta.toLowerCase()}">${nombreTarjeta(g.tarjeta)}</span> <span class="muted">${esc(g.de === DIVIDIDO ? 'Dividido' : nombre(g.de))}</span></span><b class="${m.monto(g) < 0 ? 'neg' : ''}">${$(m.monto(g))}</b></div>`).join('')}
       ${m.k === mkActual ? '' : `<button class="small ghost" onclick="cambiarMes('${m.k}')">Ir a ${mesNombre(m.k)} ›</button>`}
     </details>`).join('')}</div>`;
@@ -2053,7 +2067,9 @@ function renderPresuCelu() {
       h += `<div class="lrow"><div class="lnom">${esc(f.nombre)}${f.auto ? ' <span class="tag mem">auto</span>' : ''}${selectCatFila(f)}</div>
         <input type="text" inputmode="decimal" class="lval ${f.auto && man === null && au !== null ? 'esauto' : ''} ${f.auto && man !== null ? 'override' : ''}" data-focus="p|${k}|${f.id}"
           value="${man !== null ? fmtCelda(Math.round(man)) : ''}" data-exact="${man !== null && man !== Math.round(man) ? fmtCelda(man) : ''}" placeholder="${au !== null ? fmtCelda(Math.round(au)) : ''}"
-          enterkeyhint="next" oninput="tipeoPresu(this,'${k}','${f.id}')" onchange="setPresu('${k}','${f.id}',this.value)" onfocus="if(this.dataset.exact)this.value=this.dataset.exact"></div>`;
+          enterkeyhint="next" oninput="tipeoPresu(this,'${k}','${f.id}')" onchange="setPresu('${k}','${f.id}',this.value)" onfocus="if(this.dataset.exact)this.value=this.dataset.exact">
+        <button class="small ghost lnotabtn ${notaPresu(k, f.id) ? 'on' : ''}" aria-label="Nota de ${esc(f.nombre)} en ${mesNombre(k)}" onclick="abrirNotaPresu('${k}','${f.id}')">${ic('note')}</button></div>
+        ${notaPresu(k, f.id) ? `<div class="nota lnota" onclick="abrirNotaPresu('${k}','${f.id}')">${esc(notaPresu(k, f.id))}</div>` : ''}`;
     }
     if (ocultas.length) h += `<div class="ladd"><button class="small ghost" onclick="ui.presuDormidas=!ui.presuDormidas;render()">${ui.presuDormidas ? '▴ Ocultar' : '▾ Ver'} ${ocultas.length} poco usado${ocultas.length === 1 ? '' : 's'}</button> <span class="muted" style="font-size:12.5px">sin montos en ${MESES_DORMIDA} meses</span></div>`;
     h += `<div class="ladd"><button class="small ghost" onclick="agregarFila('${tipo}')">${mas}</button></div>
@@ -2061,7 +2077,7 @@ function renderPresuCelu() {
   }
   h += `<div class="lrow lqueda"><span>Me queda</span>${signo(t.queda)}</div>
     <div class="toolbar" style="margin:14px 0 0"><button onclick="copiarMesAnterior('${k}')">⇠ Copiar lo que falte de ${mesNombre(otro(-1))}</button></div>
-    <p class="muted" style="font-size:12.5px;margin:10px 0 0">Las tarjetas (en azul) se completan solas con tu parte del resumen; si escribís un valor, se usa el tuyo. Elegí una categoría en tus gastos para verlos en Estadísticas. Para renombrar, ordenar o borrar filas usá la compu.</p></div>
+    <p class="muted" style="font-size:12.5px;margin:10px 0 0">Las tarjetas (en azul) se completan solas con tu parte del resumen; si escribís un valor, se usa el tuyo. Con el globito ${ic('note')} le agregás una nota a cada monto para acordarte qué fue. Elegí una categoría en tus gastos para verlos en Estadísticas. Para renombrar, ordenar o borrar filas usá la compu.</p></div>
   <div class="card"><h2>Ingresos vs. egresos <span class="sub">egresos = gastos + ahorro · el % es la parte de cada columna</span></h2>
     <div class="toolbar" style="margin:0 0 12px"><label>Ver: <select onchange="ui.presuVista=this.value;render()"><option value="ult8">Últimos 8 meses</option>
       ${aniosPresu().map(a => `<option value="${a}" ${String(ui.presuVista) === String(a) ? 'selected' : ''}>Año ${a}</option>`).join('')}</select></label></div>
@@ -2460,6 +2476,35 @@ function autoTarjeta(k, tarjeta) {
   if (!mes || !mes.resumenes[tarjeta]) return null;
   return (totalesPorTarjeta(mes)[state.principal] || {})[tarjeta] || 0;
 }
+// Notes on a cell of Ingresos y gastos: state.presu.notas['YYYY-MM'][filaId] = 'texto'
+const notaPresu = (k, id) => ((state.presu.notas || {})[k] || {})[id] || '';
+function botonNotaPresu(k, f) {
+  const n = notaPresu(k, f.id);
+  return `<button class="notabtn" title="${n ? esc(n) + ' · tocá para editar' : 'Agregar una nota'}" aria-label="${n ? 'Nota: ' + esc(n) : 'Agregar nota a ' + esc(f.nombre) + ' en ' + mesNombre(k)}" onclick="abrirNotaPresu('${k}','${f.id}')"></button>`;
+}
+function abrirNotaPresu(k, id) {
+  const f = state.presu.filas.find(x => x.id === id); if (!f) return;
+  const n = notaPresu(k, id), v = valorPresu(k, f);
+  const bg = document.createElement('div'); bg.className = 'modal-bg'; bg.id = 'pnota';
+  bg.onclick = e => { if (e.target === bg) bg.remove(); };
+  bg.innerHTML = `<div class="modal" style="max-width:440px" role="dialog" aria-label="Nota">
+    <h3>Nota · ${esc(f.nombre)}</h3><div class="muted">${mesNombre(k)}${v ? ' · ' + $(v) : ''}</div>
+    <textarea id="pnotaTxt" rows="3" placeholder="Ej: tornillos y pintura para el balcón" style="width:100%;margin-top:12px;font:inherit;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);color:var(--text)"
+      onkeydown="if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();guardarNotaPresu('${k}','${id}')}">${esc(n)}</textarea>
+    <div class="toolbar" style="margin-top:12px">${n ? `<button class="danger" onclick="guardarNotaPresu('${k}','${id}',true)">Borrar nota</button>` : ''}<span class="sp"></span>
+      <button onclick="document.getElementById('pnota').remove()">Cancelar</button><button class="primary" onclick="guardarNotaPresu('${k}','${id}')">Guardar</button></div></div>`;
+  document.body.appendChild(bg);
+  const t = document.getElementById('pnotaTxt'); t.focus(); t.setSelectionRange(t.value.length, t.value.length);
+}
+function guardarNotaPresu(k, id, borrar) {
+  const txt = borrar ? '' : document.getElementById('pnotaTxt').value.trim();
+  state.presu.notas = state.presu.notas || {};
+  const m = state.presu.notas[k] = state.presu.notas[k] || {};
+  if (txt) m[id] = txt; else { delete m[id]; if (!Object.keys(m).length) delete state.presu.notas[k]; }
+  document.getElementById('pnota')?.remove();
+  save(); render();
+  toast(txt ? '📝 Nota guardada' : 'Nota borrada');
+}
 function valorManual(k, id) { const v = (state.presu.valores[k] || {})[id]; return v === undefined || v === null ? null : v; }
 function valorPresu(k, f) {
   const v = valorManual(k, f.id);
@@ -2583,6 +2628,7 @@ function borrarFila(id) {
   if (usada && !confirm(`¿Borrar "${f.nombre}" y todos sus valores?`)) return;
   state.presu.filas = state.presu.filas.filter(x => x.id !== id);
   for (const m of Object.values(state.presu.valores)) delete m[id];
+  for (const m of Object.values(state.presu.notas || {})) delete m[id];
   save(); render();
 }
 function moverFila(id, d) {
@@ -2649,7 +2695,7 @@ function renderPresu() {
     <div class="stat"><div class="lbl">Ahorro · ${mesNombre(kHero)}</div><div class="val">${$0(th.ahorro)}</div></div>
     <div class="stat ${th.queda >= 0 ? 'me' : ''}"><div class="lbl">Me queda · ${mesNombre(kHero)}</div><div class="val">${signo(th.queda)}</div><div class="hint">ingresos − gastos − ahorro</div></div>
   </div>
-  <div class="card"><h2>Ingresos y gastos · ${y} <span class="sub">Escribí en cada celda · las tarjetas se completan solas con tu parte del resumen (si escribís un valor, se usa el tuyo) · ⇠ copia los valores del mes anterior · elegí una categoría en tus gastos para verlos en Estadísticas</span></h2>
+  <div class="card"><h2>Ingresos y gastos · ${y} <span class="sub">Escribí en cada celda · las tarjetas se completan solas con tu parte del resumen (si escribís un valor, se usa el tuyo) · ⇠ copia los valores del mes anterior · pasá el mouse por una celda y tocá la esquina para dejarle una nota · elegí una categoría en tus gastos para verlos en Estadísticas</span></h2>
   <div class="tablewrap presuwrap"><table class="presu"><thead><tr><th class="concepto">Concepto</th>
     ${ks.map(k => `<th class="n">${vista === 'ult8' ? mesCorto(k) : NOMBRES_MES[+k.slice(5) - 1].slice(0, 3)} <button class="small ghost" title="Copiar del mes anterior lo que falte" onclick="copiarMesAnterior('${k}')">⇠</button></th>`).join('')}
     <th class="n">Total</th><th class="n">Promedio</th></tr></thead><tbody>`;
@@ -2669,9 +2715,9 @@ function renderPresu() {
         ks.map(k => {
           const man = valorManual(k, f.id), au = f.auto ? autoTarjeta(k, f.auto) : null;
           const ph = au !== null ? fmtCelda(Math.round(au)) : '';
-          return `<td class="n"><input type="text" class="celda ${f.auto && man === null && au !== null ? 'esauto' : ''} ${f.auto && man !== null ? 'override' : ''}" data-focus="p|${k}|${f.id}"
+          return `<td class="n celdanota ${notaPresu(k, f.id) ? 'connota' : ''}"><input type="text" class="celda ${f.auto && man === null && au !== null ? 'esauto' : ''} ${f.auto && man !== null ? 'override' : ''}" data-focus="p|${k}|${f.id}"
             value="${man !== null ? fmtCelda(Math.round(man)) : ''}" data-exact="${man !== null && man !== Math.round(man) ? fmtCelda(man) : ''}" placeholder="${ph}" title="${au !== null ? 'Automático: ' + $(au) + (man !== null ? ' · borrá el valor para volver al automático' : '') : ''}"
-            oninput="tipeoPresu(this,'${k}','${f.id}')" onchange="setPresu('${k}','${f.id}',this.value)" onfocus="if(this.dataset.exact)this.value=this.dataset.exact;this.select()"></td>`;
+            oninput="tipeoPresu(this,'${k}','${f.id}')" onchange="setPresu('${k}','${f.id}',this.value)" onfocus="if(this.dataset.exact)this.value=this.dataset.exact;this.select()">${botonNotaPresu(k, f)}</td>`;
         }).join('') +
         `<td class="n"><b>${$0(vals.reduce((a, b) => a + b, 0))}</b></td><td class="n muted">${$0(prom(vals))}</td></tr>`;
     }
