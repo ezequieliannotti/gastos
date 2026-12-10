@@ -150,6 +150,17 @@ main { padding: 24px 28px 64px; max-width: 1360px; margin: 0 auto; }
 details.card > summary { cursor: pointer; font-weight: 600; }
 details.card[open] > summary { margin-bottom: 14px; }
 .cellbtn { border: 0; background: none; padding: 0; font-variant-numeric: tabular-nums; border-radius: 4px; }
+.nombtn { color: inherit; font: inherit; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; text-align: left; }
+.nombtn .ic { width: 14px; height: 14px; color: var(--accent); }
+.nombtn:hover { text-decoration: underline; }
+.evohead { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
+.evostats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 12px; }
+.evostats .stat { padding: 12px; }
+.evostats .val { font-size: 20px; }
+.evotend { background: var(--surface-2); border-radius: var(--r-md); padding: 10px 12px; font-size: 14px; margin: 0 0 12px; }
+.evoval { display: inline-flex; gap: 8px; align-items: baseline; flex-wrap: wrap; justify-content: flex-end; text-align: right; }
+.lrow.evocur { font-weight: 600; }
+@media (max-width: 900px) { .evostats { grid-template-columns: 1fr 1fr; } .evostats .val { font-size: 17px; } }
 .cellbtn:hover { background: none; text-decoration: underline; }
 
 /* ===== tables ===== */
@@ -1045,7 +1056,7 @@ function cambiarTema() {
 }
 // Dialogs are built in many places: give them all the same keyboard behavior from one spot.
 function cerrarModal(bg) {
-  if (bg.id === 'pag') cerrarPagos(); else if (bg.id === 'cfg') cerrarConfig(); else bg.remove();
+  if (bg.id === 'pag') cerrarPagos(); else if (bg.id === 'evo') cerrarEvolucion(); else if (bg.id === 'cfg') cerrarConfig(); else bg.remove();
 }
 function initShell() {
   document.querySelectorAll('[data-i]').forEach(e => { e.outerHTML = ic(e.dataset.i); });
@@ -1680,11 +1691,11 @@ function renderResumen() {
   const mt = celu ? meses.slice(-3) : meses;
   const totalDe = id => meses.reduce((a, m) => a + (tot[m][id] || 0), 0);
   const visibles = pers.filter(p => meses.some(m => tot[m][p.id])).sort((a, b) => (b.id === yo) - (a.id === yo) || totalDe(b.id) - totalDe(a.id));
-  let t = `<div class="card"><h2>Gastos por persona y mes <span class="sub">${celu && meses.length > 3 ? 'Últimos 3 meses · ' : ''}Tocá un monto para ver el detalle · ✓ pagó todo · ◐ pagó una parte</span></h2><div class="tablewrap"><table>
+  let t = `<div class="card"><h2>Gastos por persona y mes <span class="sub">${celu && meses.length > 3 ? 'Últimos 3 meses · ' : ''}Tocá un nombre para ver cómo fue cambiando · tocá un monto para ver el detalle · ✓ pagó todo · ◐ pagó una parte</span></h2><div class="tablewrap"><table>
     <thead><tr><th>Persona</th>${mt.map(m => `<th class="n ${m === k ? 'cur' : ''}">${mesCorto(m)}${celu ? ' $' : ''}</th>`).join('')}${celu ? '' : '<th class="n">Total</th>'}</tr></thead><tbody>`;
   for (const p of visibles) {
     const fila = mt.map(m => tot[m][p.id] || 0);
-    t += `<tr class="${p.id === yo ? 'me' : ''}"><td>${esc(p.nombre)}${p.id === yo ? ' (yo)' : ''}</td>` +
+    t += `<tr class="${p.id === yo ? 'me' : ''}"><td><button class="cellbtn nombtn" title="Ver cómo fue cambiando mes a mes" onclick="abrirEvolucion('${p.id}')">${esc(p.nombre)}${p.id === yo ? ' (yo)' : ''} ${ic('chart')}</button></td>` +
       mt.map((m, i) => {
         const pg = p.id !== yo && fila[i] ? estadoPago(state.meses[m], p.id, porMes[m]) : {};
         return `<td class="n ${m === k ? 'cur' : ''}">${fila[i] ? `<button class="cellbtn" onclick="irA('${m}','${p.id}')">${celu ? fmt0.format(Math.round(fila[i])) : $0(fila[i])}</button>` : '<span class="muted">—</span>'}${pg.todo ? ' <span class="paid" title="Pagó todo">✓</span>' : pg.parte ? ' <span class="paid" title="Pagó una parte">◐</span>' : ''}</td>`;
@@ -1692,7 +1703,7 @@ function renderResumen() {
       (celu ? '' : `<td class="n">${$0(fila.reduce((a, b) => a + b, 0))}</td>`) + '</tr>';
   }
   const colTot = mt.map(m => suma(tot[m]));
-  t += `<tr class="tot"><td>Total</td>${colTot.map((v, i) => `<td class="n ${mt[i] === k ? 'cur' : ''}">${celu ? fmt0.format(Math.round(v)) : $0(v)}</td>`).join('')}${celu ? '' : `<td class="n">${$0(colTot.reduce((a, b) => a + b, 0))}</td>`}</tr></tbody></table></div></div>`;
+  t += `<tr class="tot"><td><button class="cellbtn nombtn" title="Ver cómo fue cambiando mes a mes" onclick="abrirEvolucion('')">Total ${ic('chart')}</button></td>${colTot.map((v, i) => `<td class="n ${mt[i] === k ? 'cur' : ''}">${celu ? fmt0.format(Math.round(v)) : $0(v)}</td>`).join('')}${celu ? '' : `<td class="n">${$0(colTot.reduce((a, b) => a + b, 0))}</td>`}</tr></tbody></table></div></div>`;
 
   // Statement control, out of the way
   t += `<details class="card"><summary>Control de resúmenes Visa y Mastercard</summary>`;
@@ -1812,6 +1823,90 @@ function renderMes(mk) {
       <button class="primary" type="submit">Agregar</button>
     </form></div>`;
   return h + cardCatMes(mk);
+}
+// ===== Resumen: tap a name to see how that person's spending moved month to month =====
+// pid '' = everyone together
+function totalPersonaMes(k, pid) {
+  const t = totalesMes(state.meses[k]);
+  return pid ? t[pid] || 0 : Object.values(t).reduce((a, b) => a + b, 0);
+}
+function catsPersonaMes(k, pid) {
+  const mes = state.meses[k], t = {};
+  for (const g of mes.gastos) {
+    const f = pid ? fracDe(g, pid) : partes(g).reduce((a, q) => a + q.frac, 0);
+    if (!f) continue;
+    const c = g.cat || 'Sin categoría';
+    t[c] = (t[c] || 0) + montoPesos(g, mes) * f;
+  }
+  return t;
+}
+let chEvol = null;
+function cerrarEvolucion() { if (chEvol) { chEvol.destroy(); chEvol = null; } document.getElementById('evo')?.remove(); }
+function abrirEvolucion(pid) {
+  cerrarEvolucion();
+  const todos = mesesOrden(), hasta = todos.indexOf(ui.mes);
+  const ks = todos.slice(Math.max(0, hasta - 11), hasta + 1);   // up to 12 months, ending at the month on screen
+  const vals = ks.map(k => totalPersonaMes(k, pid));
+  const n = ks.length, k = ks[n - 1], ahora = vals[n - 1], antes = n > 1 ? vals[n - 2] : null;
+  const ult6 = vals.slice(-6), prom6 = ult6.reduce((a, b) => a + b, 0) / ult6.length;
+  const iMax = vals.indexOf(Math.max(...vals)), iMin = vals.indexOf(Math.min(...vals));
+  const pct = (a, b) => b > 0 ? (a - b) / b * 100 : null;
+  const flecha = (a, b, inv) => {
+    const p = pct(a, b);
+    if (p === null) return '<span class="muted">—</span>';
+    if (Math.abs(p) < 0.5) return '<span class="muted">= igual</span>';
+    return `<span class="delta ${p > 0 ? 'sube' : 'baja'}">${p > 0 ? '▲ subió' : '▼ bajó'} ${Math.abs(p).toFixed(0)}%</span>`;
+  };
+  // trend: last 3 months against the 3 before
+  let tendencia = '';
+  if (n >= 6) {
+    const a = vals.slice(-3).reduce((x, y) => x + y, 0) / 3, b = vals.slice(-6, -3).reduce((x, y) => x + y, 0) / 3, p = pct(a, b);
+    if (p !== null) tendencia = Math.abs(p) < 5 ? 'Se mantiene parecido en los últimos 3 meses comparado con los 3 anteriores.'
+      : `En los últimos 3 meses gastó en promedio <b>${$0(a)}</b>, un <b>${Math.abs(p).toFixed(0)}% ${p > 0 ? 'más' : 'menos'}</b> que en los 3 anteriores (${$0(b)}).`;
+  }
+  // categories: this month against the previous one
+  let catHtml = '';
+  if (n > 1) {
+    const ca = catsPersonaMes(k, pid), cb = catsPersonaMes(ks[n - 2], pid);
+    const cs = [...new Set([...Object.keys(ca), ...Object.keys(cb)])].map(c => ({ c, a: ca[c] || 0, b: cb[c] || 0 }))
+      .filter(x => Math.abs(x.a) >= 1 || Math.abs(x.b) >= 1).sort((x, y) => Math.abs(y.a - y.b) - Math.abs(x.a - x.b)).slice(0, 8);
+    if (cs.length) catHtml = `<h4>Por categoría: ${mesCorto(k)} vs ${mesCorto(ks[n - 2])} <span class="muted" style="font-weight:400">· lo que más cambió primero</span></h4>
+      ${cs.map(x => `<div class="lrow"><span>${esc(x.c)}</span><span class="evoval"><span class="muted">${$0(x.b)} → </span><b>${$0(x.a)}</b> ${x.b > 0 ? flecha(x.a, x.b) : x.a > 0 ? '<span class="delta sube">nuevo</span>' : ''}</span></div>`).join('')}`;
+  }
+  const quien = pid ? esc(nombre(pid)) + (pid === state.principal ? ' (yo)' : '') : 'Todos';
+  const bg = document.createElement('div'); bg.className = 'modal-bg'; bg.id = 'evo';
+  bg.onclick = e => { if (e.target === bg) cerrarEvolucion(); };
+  bg.innerHTML = `<div class="modal" style="max-width:760px" role="dialog" aria-label="Evolución de ${quien}">
+    <div class="evohead"><div><h3>${quien}</h3><div class="muted">Gastos de tarjeta mes a mes${n > 1 ? ` · ${mesCorto(ks[0])} a ${mesCorto(k)}` : ''}</div></div>
+      <button class="iconbtn" aria-label="Cerrar" onclick="cerrarEvolucion()">${ic('x')}</button></div>
+    <div class="evostats">
+      <div class="stat"><div class="lbl">${mesNombre(k)}</div><div class="val">${$0(ahora)}</div><div class="hint">${antes !== null ? flecha(ahora, antes) + ` vs ${mesCorto(ks[n - 2])}` : 'Primer mes cargado'}</div></div>
+      <div class="stat"><div class="lbl">Diferencia</div><div class="val">${antes !== null ? (ahora - antes >= 0 ? '+' : '−') + $0(Math.abs(ahora - antes)) : '—'}</div><div class="hint">${antes !== null ? 'contra ' + $0(antes) : ''}</div></div>
+      <div class="stat"><div class="lbl">Promedio ${ult6.length > 1 ? 'últimos ' + ult6.length + ' meses' : ''}</div><div class="val">${$0(prom6)}</div><div class="hint">${ult6.length > 1 ? `este mes ${flecha(ahora, prom6)} vs promedio` : ''}</div></div>
+      <div class="stat"><div class="lbl">Mes más alto / más bajo</div><div class="val" style="font-size:16px">${mesCorto(ks[iMax])}: ${$0(vals[iMax])}</div><div class="hint">${mesCorto(ks[iMin])}: ${$0(vals[iMin])}</div></div>
+    </div>
+    ${tendencia ? `<p class="evotend">${tendencia}</p>` : n < 6 ? `<p class="muted" style="font-size:13px">Con ${n} ${n === 1 ? 'mes cargado' : 'meses cargados'} hasta ${mesCorto(k)}. Cuando haya 6 vas a ver también la tendencia.</p>` : ''}
+    <div class="chartbox"><canvas id="chEvo"></canvas></div>
+    <h4>Mes a mes</h4>
+    ${ks.map((m, i) => ({ m, i })).reverse().map(({ m, i }) => `<div class="lrow ${m === k ? 'evocur' : ''}"><button class="cellbtn" onclick="cerrarEvolucion();irA('${m}'${pid ? `,'${pid}'` : ''})">${mesNombre(m)}</button>
+      <span class="evoval"><b>${$0(vals[i])}</b> ${i > 0 ? flecha(vals[i], vals[i - 1]) : ''}</span></div>`).join('')}
+    ${catHtml}
+  </div>`;
+  document.body.appendChild(bg);
+  bg.querySelector('.iconbtn').focus();
+  if (typeof Chart === 'undefined') return;
+  const grid = cssVar('--grid'), color = pid ? colorPersona(pid) || cssVar('--accent') : cssVar('--accent');
+  Chart.defaults.color = cssVar('--muted');
+  const corto = v => Math.abs(v) >= 1e6 ? '$' + (v / 1e6).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + 'M' : '$' + fmt0.format(Math.round(v / 1000)) + 'k';
+  chEvol = new Chart(document.getElementById('chEvo'), {
+    data: { labels: ks.map(mesCorto), datasets: [
+      { type: 'bar', label: 'Gasto', data: vals, backgroundColor: ks.map(m => m === k ? color : color + '80'), borderRadius: 4, maxBarThickness: 48, order: 2 },
+      { type: 'line', label: 'Promedio últimos ' + ult6.length + ' meses', data: ks.map(() => prom6), borderColor: cssVar('--muted'), borderDash: [5, 4], borderWidth: 1.5, pointRadius: 0, order: 1 }] },
+    options: { maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { ...globoChart(), callbacks: {
+        label: c => ` ${c.dataset.label}: $ ${fmt0.format(Math.round(c.parsed.y))}`,
+        afterBody: i => { const j = i[0].dataIndex, p = j > 0 ? pct(vals[j], vals[j - 1]) : null; return p === null ? '' : `${p >= 0 ? '▲' : '▼'} ${Math.abs(p).toFixed(0)}% vs ${mesCorto(ks[j - 1])}`; } } } },
+      scales: { x: { grid: { display: false }, border: { color: grid } }, y: { grid: { color: grid }, border: { display: false }, beginAtZero: true, ticks: { callback: corto } } } }
+  });
 }
 // ===== Movimientos: the search box also looks in every month =====
 const sinTildes = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
