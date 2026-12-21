@@ -332,6 +332,7 @@ td.c input, .vpend input { width: 18px; height: 18px; accent-color: var(--warn);
 .proxg > summary { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; font-variant-numeric: tabular-nums; border-bottom: 1px solid var(--border); }
 .proxg > summary::before { content: '›'; color: var(--muted); } .proxg[open] > summary::before { transform: rotate(90deg); } .proxg > summary > span:first-child { flex: 1; min-width: 0; }
 .proxg .lrow { padding-left: 14px; font-size: 14px; } .proxg .lrow span { min-width: 0; overflow-wrap: anywhere; }
+.proxpeaje { margin-left: 0; } .proxpeaje > summary { font-weight: 500; } .proxpeaje .mov { margin-left: 14px; }
 .proxfuera { opacity: .55; } .proxfuera b { text-decoration: line-through; }
 .proxsw { display: block; margin-bottom: 8px; }
 .pasos { padding-left: 20px; } .pasos li { margin-bottom: 14px; line-height: 1.5; } .pasos button { margin-top: 6px; }
@@ -673,6 +674,10 @@ function cicloDe(t, iso) {
 // ----- the payments, with the user's changes applied -----
 // p: {id, fuente:'mp'|'modo'|'bbva'|..., ts, fecha, monto, bruto, moneda, comercio, medio, tarjeta, ult4, cuotas, montoCuota, tipo, estado}
 // medio: credito | debito | cuenta | otra | '' (not known: the user says)
+// Mercado Pago sends TelePASE tolls without any name. Once the user says so (state.peajes), small nameless
+// account payments are tolls; a big one stays apart, so that nothing important hides in the group.
+const CAT_PEAJE = 'Autopistas y transporte', TOPE_PEAJE = 15000;
+const pareceaPeaje = d => d.fuente === 'mp' && d.medio === 'cuenta' && d.moneda === 'ARS' && d.tipo !== 'transferencia' && !String(d.comercio || '').trim() && d.bruto <= TOPE_PEAJE;
 function pagosDetectados() {
   const aj = state.ajustesPagos || {}, con = state.tarjetasConocidas || {};
   const ps = buzon.pagos.filter(p => p && /^[\w-]+$/.test(p.id) && /^\d{4}-\d{2}-\d{2}$/.test(p.fecha) && p.monto >= 0).map(p => {
@@ -686,6 +691,10 @@ function pagosDetectados() {
     d.montoCuota = p.montoCuota > 0 ? p.montoCuota : d.monto / d.cuotas;
     d.asig = a.asig !== undefined ? a.asig : state.principal;
     d.cat = a.cat !== undefined ? a.cat : categoriaAuto({ desc: p.comercio || '', tarjeta: '', cuota: '' });
+    if (state.peajes && a.peaje !== false && pareceaPeaje(d)) {
+      d.peaje = true; d.comercio = 'Peaje';
+      if (a.cat === undefined && state.categorias.includes(CAT_PEAJE)) d.cat = CAT_PEAJE;
+    }
     return d;
   }).sort((a, b) => a.fecha.localeCompare(b.fecha) || String(a.ts || '').localeCompare(String(b.ts || '')));
   // The same payment told by two sources (Modo and the bank, Mercado Pago and its mail): keep the first by reliability.
@@ -957,6 +966,7 @@ function proyFijo(id, va) {
   if (va) delete state.proyNo[id]; else state.proyNo[id] = true;
   save(); render();
 }
+function sonPeajes() { state.peajes = true; save(); render(); toast('✓ Los pagos sin nombre quedaron como Peaje'); }
 function sumarCuentaPresu(si) {
   if (si && !state.presu.filas.some(f => f.auto === 'Cuenta')) state.presu.filas.push({ id: 'cuenta_det', nombre: 'Pagos con dinero en cuenta', tipo: 'gasto', auto: 'Cuenta' });
   if (!si) state.presu.filas = state.presu.filas.filter(f => f.auto !== 'Cuenta');
@@ -986,12 +996,24 @@ function filaPago(c) {
   } else if (c.sit === 'transferencia') acc = `<button class="small" onclick="ajustarPago('${id}',{contar:true})">Es un gasto</button>`;
   else if (c.sit === 'no') acc = `<button class="small" onclick="recuperarPago('${id}')">Recuperar</button>`;
   else if (c.sit === 'devuelto') acc = '';
-  else acc = `<button class="small ghost danger" title="No es un gasto" aria-label="Descartar" onclick="ajustarPago('${id}',{no:true})">${ic('x')}</button>`;
+  else acc = (c.peaje ? `<button class="small ghost" onclick="ajustarPago('${id}',{peaje:false})">No es peaje</button>` : '') + `<button class="small ghost danger" title="No es un gasto" aria-label="Descartar" onclick="ajustarPago('${id}',{no:true})">${ic('x')}</button>`;
   const con = c.medio === 'credito' ? (c.tarjeta ? `<span class="tag ${c.tarjeta.toLowerCase()}">${c.tarjeta}</span>` : 'crédito') : c.medio === 'cuenta' ? 'dinero en cuenta' : c.medio === 'debito' ? 'débito' : c.medio === 'otra' ? 'otra tarjeta' : '';
   const monto = c.moneda === 'USD' ? `U$S ${fmt.format(c.monto)}` : $(c.monto);
   return `<div class="mov"><div class="mtop"><span class="mdesc">${esc(c.comercio || 'Pago sin nombre')}</span><b class="mamt">${monto}</b></div>
     <div class="mmeta">${[fechaCorta(c.fecha), [c.fuente, ...(c.fuentes || [])].map(f => esc(FUENTES[f] || f)).join(' + '), con, c.ult4 ? 'terminada en ' + esc(c.ult4) : '', c.cuotas > 1 ? `${c.cuotas} cuotas de ${$(c.montoCuota)}` : ''].filter(Boolean).join(' · ')}</div>${extra}
     <div class="msel">${['pendiente', 'cuenta', 'revisar'].includes(c.sit) && c.por !== 'titular' ? quien + cat : ''}${acc}</div></div>`;
+}
+// Account payments of some months, with each month's tolls folded in one line
+function listaCuenta(xs) {
+  const out = [], vistos = {};
+  for (const c of xs) {
+    if (!c.peaje) { out.push(filaPago(c)); continue; }
+    if (vistos[c.mes]) continue;
+    vistos[c.mes] = true;
+    const ps = xs.filter(x => x.peaje && x.mes === c.mes), t = 'peajes ' + c.mes;
+    out.push(`<details class="proxg proxpeaje" ${(ui.proxAb || {})[t] ? 'open' : ''} ontoggle="(ui.proxAb=ui.proxAb||{})[this.dataset.t]=this.open" data-t="${t}"><summary><span>Peajes de ${mesNombre(c.mes).split(' ')[0].toLowerCase()} <span class="muted">(${ps.length})</span></span><b>${$0(ps.reduce((a, x) => a + x.monto, 0))}</b></summary>${ps.map(filaPago).join('')}</details>`);
+  }
+  return out.join('');
 }
 function renderProx() {
   const clas = clasificarPagos(), de = s => clas.filter(c => c.sit === s);
@@ -1018,10 +1040,12 @@ function renderProx() {
   if (pend.length) h += `<div class="card"><h2>Compras con tarjeta que esperan el resumen <span class="sub">cuando subas el PDF se enganchan solas</span></h2>${pend.map(filaPago).join('')}</div>`;
   if (cta.length) {
     const este = cta.filter(c => c.mes === hoyK), antes = cta.filter(c => c.mes !== hoyK), on = state.presu.filas.some(f => f.auto === 'Cuenta');
+    const sin = state.peajes ? [] : cta.filter(pareceaPeaje);
     h += `<div class="card"><h2>Pagado con dinero en cuenta o débito <span class="sub">${mesNombre(hoyK)}</span></h2>
       <label class="proxsw"><input type="checkbox" ${on ? 'checked' : ''} onchange="sumarCuentaPresu(this.checked)"> Sumarlo solo en Ingresos y gastos <span class="muted">· si ya anotás alguno a mano, borralo de ahí para no contarlo dos veces</span></label>
-      ${este.map(filaPago).join('') || '<p class="muted">Nada este mes.</p>'}
-      ${antes.length ? `<details class="proxg"><summary><span>Meses anteriores <span class="muted">(${antes.length})</span></span></summary>${antes.map(filaPago).join('')}</details>` : ''}</div>`;
+      ${sin.length >= 3 ? `<div class="copiasbox"><div class="copiarow" style="border:0;margin:0;padding:0"><span>Hay <b>${sin.length} pagos chicos sin nombre</b> por ${$0(sin.reduce((a, c) => a + c.monto, 0))}. ¿Son peajes de TelePASE?</span><span class="sp"></span><button class="small primary" onclick="sonPeajes()">Sí, son peajes</button></div></div>` : ''}
+      ${listaCuenta(este) || '<p class="muted">Nada este mes.</p>'}
+      ${antes.length ? `<details class="proxg"><summary><span>Meses anteriores <span class="muted">(${antes.length})</span></span></summary>${listaCuenta(antes)}</details>` : ''}</div>`;
   }
   const plegado = (tit, xs) => xs.length ? `<details class="card"><summary>${tit} (${xs.length})</summary>${xs.map(filaPago).join('')}</details>` : '';
   h += plegado('Ya están en un resumen, no se cuentan de nuevo', uni) + plegado('Transferencias: no se cuentan', de('transferencia')) +
