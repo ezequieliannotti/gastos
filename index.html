@@ -896,6 +896,14 @@ function claveDest(p) {
   return c && c !== 'Transferencia' && !/^varios$/i.test(c) && !GENERICOS.includes(c) ? 'com:' + c : '';
 }
 function filaPago_(id, filaId) {
+  if (filaId === '_nueva') {   // a row that is not in Ingresos y gastos yet: made right here
+    const n = prompt('Nombre de la nueva fila de gastos (por ejemplo: Verdulería, Alquiler, Ayuda a mamá):');
+    if (!n || !n.trim()) { render(); return; }
+    const nom = n.trim(), ya = state.presu.filas.find(f => !f.auto && f.tipo === 'gasto' && f.nombre.toLowerCase() === nom.toLowerCase());
+    const c = clasificarPagos().find(x => x.id === id);
+    filaId = ya ? ya.id : uid();
+    if (!ya) state.presu.filas.push({ id: filaId, nombre: nom, tipo: 'gasto', ...(c && c.cat ? { cat: c.cat } : {}) });
+  }
   const p = buzon.pagos.find(x => x.id === id), k = p && claveDest(p);
   if (k) { state.filaDest = state.filaDest || {}; if (filaId) state.filaDest[k] = filaId; else delete state.filaDest[k]; }
   ajustarPago(id, { fila: filaId });
@@ -904,7 +912,8 @@ function filaPago_(id, filaId) {
 }
 const selectFila = c => `<select aria-label="En qué fila de Ingresos y gastos va" class="${c.fila ? '' : 'sincat'}" onchange="filaPago_('${esc(c.id)}',this.value)">
   <option value="">${c.sit === 'transferencia' ? 'Fila: Transferencias' : 'Fila: QR y dinero en cuenta'}</option>
-  ${state.presu.filas.filter(f => f.tipo === 'gasto' && !f.auto).map(f => `<option value="${f.id}" ${c.fila === f.id ? 'selected' : ''}>Va en: ${esc(f.nombre)}</option>`).join('')}</select>`;
+  ${state.presu.filas.filter(f => f.tipo === 'gasto' && !f.auto).map(f => `<option value="${f.id}" ${c.fila === f.id ? 'selected' : ''}>Va en: ${esc(f.nombre)}</option>`).join('')}
+  <option value="_nueva">+ Nueva fila…</option></select>`;
 
 // Until its statement arrives, a card row of Ingresos y gastos shows what Próximo mes estimates (cuotas, purchases
 // detected, monthly charges). Only for the months that come after the last statement, up to next month or the
