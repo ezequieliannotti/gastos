@@ -331,9 +331,11 @@ td.c input, .vpend input { width: 18px; height: 18px; accent-color: var(--warn);
 .proxt { padding: 4px 0 8px; } .lrow > b, .proxg summary b { white-space: nowrap; } .proxt > .lrow { border-bottom: 0; font-size: 16px; }
 .proxg { margin-left: 12px; } .proxg summary, details.card > summary { cursor: pointer; }
 .proxg > summary { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; font-variant-numeric: tabular-nums; border-bottom: 1px solid var(--border); }
-.proxg > summary::before { content: '›'; color: var(--muted); } .proxg[open] > summary::before { transform: rotate(90deg); } .proxg > summary > span:first-child { flex: 1; min-width: 0; }
+.proxg > summary { align-items: flex-start; } .proxg > summary::before { content: '›'; color: var(--muted); flex: none; } .proxg[open] > summary::before { transform: rotate(90deg); } .proxg > summary > span:first-child { flex: 1; min-width: 0; }
 .proxg .lrow { padding-left: 14px; font-size: 14px; } .proxg .lrow span { min-width: 0; overflow-wrap: anywhere; }
 .proxpeaje { margin-left: 0; } .proxpeaje > summary { font-weight: 500; } .proxpeaje .mov { margin-left: 14px; }
+.lrow.lclick { cursor: pointer; } .lrow.lclick:hover > span:first-child { text-decoration: underline; }
+.lrow.lclick > span:first-child::after { content: ' ›'; color: var(--muted); }
 .proxfuera { opacity: .55; } .proxfuera b { text-decoration: line-through; }
 .proxsw { display: block; margin-bottom: 8px; }
 .pasos { padding-left: 20px; } .pasos li { margin-bottom: 14px; line-height: 1.5; } .pasos button { margin-top: 6px; }
@@ -831,12 +833,12 @@ function proyeccion(k, pid = state.principal, clas = clasificarPagos()) {
     if (k0) for (const g of state.meses[k0].gastos) {
       if (g.tarjeta !== t || !g.cuota || !fracDe(g, pid)) continue;
       const [a, N] = g.cuota.split('/').map(Number), n = a + mesesEntre(k0, k);
-      if (n <= N) cuotas.push({ desc: g.desc, monto: montoPesos(g, state.meses[k0]) * fracDe(g, pid), nota: `cuota ${n} de ${N}` });
+      if (n <= N) cuotas.push({ desc: g.desc + (g.nota ? ' · ' + g.nota : ''), monto: montoPesos(g, state.meses[k0]) * fracDe(g, pid), nota: `cuota ${n} de ${N}` + (g.cat ? ' · ' + g.cat : ''), abrir: `abrirDividir('${k0}','${g.id}')` });
     }
     for (const c of pend) {
       const i = mesesEntre(c.mes, k);
       if (i < 0 || i >= c.cuotas || !fracDet(c, pid)) continue;
-      nuevos.push({ desc: (c.comercio || 'Pago') + (c.nota ? ' · ' + c.nota : ''), monto: pesosDet(c, c.montoCuota) * fracDet(c, pid), nota: fechaCorta(c.fecha) + (c.cuotas > 1 ? ` · cuota ${i + 1} de ${c.cuotas}` : ''), fecha: c.fecha });
+      nuevos.push({ desc: (c.comercio || 'Pago') + (c.nota ? ' · ' + c.nota : ''), monto: pesosDet(c, c.montoCuota) * fracDet(c, pid), nota: fechaCorta(c.fecha) + (c.cuotas > 1 ? ` · cuota ${i + 1} de ${c.cuotas}` : '') + (c.cat ? ' · ' + c.cat : ''), fecha: c.fecha, abrir: `abrirPago('${c.id}')` });
     }
     const prox = k0 && mesesEntre(k0, k) === 1;
     const repetidos = repetidosTarjeta(t, pid)
@@ -955,6 +957,35 @@ function esMio(id, si) {
   if (p && p.ult4) { state.tarjetasConocidas = state.tarjetasConocidas || {}; const { mio, ajena, ...c } = state.tarjetasConocidas[p.ult4] || {}; state.tarjetasConocidas[p.ult4] = { ...c, [si ? 'mio' : 'ajena']: true }; }
   ajustarPago(id, si ? { mio: true } : { no: true });
 }
+// One purchase waiting for its statement: who, category and what it is, together (handy on the phone).
+function abrirPago(id) {
+  const c = pagosDetectados().find(x => x.id === id); if (!c) return;
+  document.getElementById('pedit')?.remove();
+  const mitad = c.asig && c.asig.partes ? (c.asig.partes.find(p => p.de !== state.principal) || {}).de : null;
+  const bg = document.createElement('div'); bg.className = 'modal-bg'; bg.id = 'pedit';
+  bg.onclick = e => { if (e.target === bg) bg.remove(); };
+  const campo = 'width:100%;margin-top:4px';
+  bg.innerHTML = `<div class="modal" style="max-width:440px" role="dialog" aria-label="Editar compra">
+    <h3>${esc(c.comercio || 'Pago sin nombre')}</h3><div class="muted">${fechaCorta(c.fecha)} · ${$(c.monto)}${c.cuotas > 1 ? ` · ${c.cuotas} cuotas de ${$(c.montoCuota)}` : ''}${c.tarjeta ? ' · ' + c.tarjeta : ''}</div>
+    <label style="display:block;margin-top:14px">¿Qué es?<textarea id="peNota" rows="2" placeholder="Ej: notebook de Juan, ya me dio la plata" style="${campo};font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);color:var(--text)">${esc(c.nota)}</textarea></label>
+    <label style="display:block;margin-top:10px">De quién es<select id="peQuien" style="${campo}">${personasOrden().map(p => `<option value="${p.id}" ${!mitad && c.asig === p.id ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}
+      ${personasOrden().filter(p => p.id !== state.principal).map(p => `<option value="m|${p.id}" ${mitad === p.id ? 'selected' : ''}>Mitad con ${esc(p.nombre)}</option>`).join('')}</select></label>
+    <label style="display:block;margin-top:10px">Categoría<select id="peCat" style="${campo}">${opcionesCat(c.cat)}</select></label>
+    <p class="muted" style="font-size:12.5px;margin:10px 0 0">Cuando subas el resumen, todo esto pasa solo a ese gasto${c.cuotas > 1 ? ' y a sus próximas cuotas' : ''}.</p>
+    <div class="toolbar" style="margin-top:12px"><span class="sp"></span><button onclick="document.getElementById('pedit').remove()">Cancelar</button><button class="primary" onclick="guardarPago('${esc(id)}')">Guardar</button></div>
+    <button class="small ghost danger" style="margin-top:8px" onclick="document.getElementById('pedit').remove();ajustarPago('${esc(id)}',{no:true})">No es un gasto: descartarlo</button></div>`;
+  document.body.appendChild(bg);
+}
+function guardarPago(id) {
+  let cat = document.getElementById('peCat').value;
+  if (cat === '_nueva') { cat = pedirCategoria(); if (cat === null) return; }
+  const v = document.getElementById('peQuien').value, nota = document.getElementById('peNota').value.trim().slice(0, 300), mitad = v.startsWith('m|') && v.slice(2);
+  const p = buzon.pagos.find(x => x.id === id), cm = p && comercio(p.comercio || '');
+  if (cm && cat && !GENERICOS.includes(cm)) state.catComercio[cm] = cat;
+  document.getElementById('pedit')?.remove();
+  ajustarPago(id, { asig: mitad ? { partes: [{ de: state.principal, frac: .5 }, { de: mitad, frac: .5 }] } : v, cat, nota: nota || undefined });
+  toast('✓ Guardado: cuando subas el resumen pasa solo');
+}
 // "What is it": written before the statement arrives, it goes to the statement line (and to its next installments).
 function abrirNotaPago(id) {
   const c = pagosDetectados().find(x => x.id === id); if (!c) return;
@@ -1064,7 +1095,7 @@ function renderProx() {
   const ults = ORDEN_TARJ.map(ultimoResumen).filter(Boolean).sort(), base = ults.length ? sumarMes(ults[0], 1) : sumarMes(mesHoy(), 1);
   const k = ui.proxMes || base, p = proyeccion(k, state.principal, clas);
   const revisar = de('revisar'), pend = de('pendiente'), cta = de('cuenta'), uni = de('unido'), hoyK = mesHoy();
-  const lineas = xs => xs.slice().sort((a, b) => b.monto - a.monto).map(x => { const t = x.id ? 'label' : 'div'; return `<${t} class="lrow ${x.fuera ? 'proxfuera' : ''}"><span>${x.id ? `<input type="checkbox" ${x.fuera ? '' : 'checked'} onchange="proyFijo('${x.id}',this.checked)"> ` : ''}${esc(x.desc)} <span class="muted">· ${esc(x.nota)}</span></span><b>${$0(x.monto)}</b></${t}>`; }).join('');
+  const lineas = xs => xs.slice().sort((a, b) => b.monto - a.monto).map(x => { const t = x.id ? 'label' : 'div'; return `<${t} class="lrow ${x.fuera ? 'proxfuera' : ''} ${x.abrir ? 'lclick' : ''}" ${x.abrir ? `role="button" tabindex="0" title="Tocá para poner qué es, de quién y la categoría" onclick="${x.abrir}" onkeydown="if(event.key==='Enter')this.click()"` : ''}><span>${x.id ? `<input type="checkbox" ${x.fuera ? '' : 'checked'} onchange="proyFijo('${x.id}',this.checked)"> ` : ''}${esc(x.desc)} <span class="muted">· ${esc(x.nota)}</span></span><b>${$0(x.monto)}</b></${t}>`; }).join('');
   const suma = xs => xs.reduce((a, x) => a + (x.fuera ? 0 : x.monto), 0);
   const grupo = (tit, xs) => xs.length ? `<details class="proxg" ${(ui.proxAb || {})[tit] ? 'open' : ''} ontoggle="(ui.proxAb=ui.proxAb||{})[this.dataset.t]=this.open" data-t="${tit}"><summary><span>${tit} <span class="muted">(${xs.length})</span></span><b>${$0(suma(xs))}</b></summary>${lineas(xs)}</details>` : '';
   let h = `<div class="mnav"><button onclick="ui.proxMes='${sumarMes(k, -1)}';render()" aria-label="Mes anterior">‹</button><b>${mesNombre(k)}</b><button onclick="ui.proxMes='${sumarMes(k, 1)}';render()" aria-label="Mes siguiente">›</button></div>
