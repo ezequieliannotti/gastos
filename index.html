@@ -680,6 +680,9 @@ function pagosDetectados() {
     const medio = a.medio || c.medio || p.medio || '';
     const d = { ...p, cuotas: p.cuotas > 1 ? p.cuotas : 1, moneda: p.moneda || 'ARS', bruto: p.bruto || p.monto, medio,
       tarjeta: a.medio ? a.tarjeta || '' : c.medio ? c.tarjeta || '' : p.tarjeta || '', no: !!a.no, ya: !!a.ya, sep: a.sep || [], contar: !!a.contar };
+    // a bank mail that does not say whose card it was: asked once per card, never counted before the answer
+    d.duda = p.titular === 'duda' && a.mio !== true && !c.mio;
+    if (c.ajena && a.mio !== true) d.no = true;
     d.montoCuota = p.montoCuota > 0 ? p.montoCuota : d.monto / d.cuotas;
     d.asig = a.asig !== undefined ? a.asig : state.principal;
     d.cat = a.cat !== undefined ? a.cat : categoriaAuto({ desc: p.comercio || '', tarjeta: '', cuota: '' });
@@ -695,7 +698,7 @@ function pagosDetectados() {
       (otro.fuentes = otro.fuentes || []).push(p.fuente);
       if (!otro.medio && p.medio) { otro.medio = p.medio; otro.tarjeta = p.tarjeta; }
       if (!otro.tarjeta && p.tarjeta) otro.tarjeta = p.tarjeta;
-      otro.no = otro.no || p.no;
+      otro.no = otro.no || p.no; otro.duda = otro.duda && p.duda;   // Mercado Pago or Modo saying it is enough: those are the user's own accounts
     } else quedan.push(p);
   }
   return quedan.sort((a, b) => b.fecha.localeCompare(a.fecha) || String(b.ts || '').localeCompare(String(a.ts || '')));
@@ -726,7 +729,7 @@ function puntajeEnganche(d, g) {
   if (!igual) return null;
   const mismo = mismoComercio(d.comercio, g.desc);
   if (!mismo && dias > 1) return null;   // same amount but another name and another day: too weak
-  return dias * 10 + (mismo ? 0 : 25) + (d.tarjeta ? 0 : 3);
+  return dias * 10 + (mismo ? 0 : 25) + (d.tarjeta ? 0 : 3) + (g.auto === state.principal ? 0 : 8);   // same shop, day and amount: the user's own line before an additional card's
 }
 // {detId: {mes, g, seguro}}. One purchase in installments is one candidate, however many statements it shows up in.
 function conciliar(ds = pagosDetectados()) {
@@ -738,7 +741,7 @@ function conciliar(ds = pagosDetectados()) {
   }
   const cand = [];
   for (const d of ds) {
-    if (d.no || d.ya || !['credito', ''].includes(d.medio)) continue;
+    if (d.no || d.ya || d.duda || !['credito', ''].includes(d.medio)) continue;
     for (const x of grupos.values()) {
       if (d.sep.includes(matchKey(x.g))) continue;
       const p = puntajeEnganche(d, x.g);
@@ -759,6 +762,7 @@ function clasificarPagos() {
   return ds.map(d => {
     if (d.no) return { ...d, sit: 'no' };
     if (eng[d.id]) return { ...d, sit: 'unido', mes: eng[d.id].mes, g: eng[d.id].g, seguro: eng[d.id].seguro };
+    if (d.duda) return { ...d, sit: 'revisar', por: 'titular' };
     if (d.ya) return { ...d, sit: 'unido', seguro: true };
     if (d.estado === 'devuelto' || d.monto < 0.005) return { ...d, sit: 'devuelto' };
     if (d.tipo === 'transferencia' && !d.contar) return { ...d, sit: 'transferencia' };
@@ -913,8 +917,13 @@ function medioPago(id, v) {
   if (!v) return;
   if (v === 'no') { ajustarPago(id, { no: true }); return; }
   const [medio, tarjeta] = v.split('|'), p = buzon.pagos.find(x => x.id === id);
-  if (p && p.ult4) { state.tarjetasConocidas = state.tarjetasConocidas || {}; state.tarjetasConocidas[p.ult4] = { medio, tarjeta: tarjeta || '' }; }
+  if (p && p.ult4) { state.tarjetasConocidas = state.tarjetasConocidas || {}; state.tarjetasConocidas[p.ult4] = { ...(state.tarjetasConocidas[p.ult4] || {}), medio, tarjeta: tarjeta || '' }; }
   ajustarPago(id, { medio, tarjeta: tarjeta || '' });
+}
+function esMio(id, si) {
+  const p = buzon.pagos.find(x => x.id === id);
+  if (p && p.ult4) { state.tarjetasConocidas = state.tarjetasConocidas || {}; const { mio, ajena, ...c } = state.tarjetasConocidas[p.ult4] || {}; state.tarjetasConocidas[p.ult4] = { ...c, [si ? 'mio' : 'ajena']: true }; }
+  ajustarPago(id, si ? { mio: true } : { no: true });
 }
 function quienPago(id, v) {
   const mitad = v.startsWith('m|') && v.slice(2);
@@ -925,6 +934,11 @@ function catPago(id, cat) {
   const p = buzon.pagos.find(x => x.id === id), c = p && comercio(p.comercio || '');
   if (c && cat && !GENERICOS.includes(c)) state.catComercio[c] = cat;
   ajustarPago(id, { cat });
+}
+function recuperarPago(id) {
+  const p = buzon.pagos.find(x => x.id === id), c = p && p.ult4 && (state.tarjetasConocidas || {})[p.ult4];
+  if (c) delete c.ajena;
+  ajustarPago(id, { no: undefined });
 }
 // Undo a wrong match: remember which line it is not.
 function separarPago(id) {
@@ -959,7 +973,10 @@ function filaPago(c) {
   const cat = `<select class="cat ${c.cat ? '' : 'sincat'}" aria-label="Categoría" onchange="catPago('${id}',this.value)">${opcionesCat(c.cat)}</select>`;
   const op = (v, t) => `<option value="${v}">${t}</option>`;
   let acc = '', extra = '';
-  if (c.sit === 'revisar' && c.por === 'medio') acc = `<select aria-label="Con qué pagaste" onchange="medioPago('${id}',this.value)">${op('', '¿Con qué pagaste?')}${op('credito|Visa', 'Visa crédito')}${op('credito|Mastercard', 'Mastercard crédito')}${op('cuenta', 'Débito o dinero en cuenta')}${op('otra', 'Otra tarjeta')}${op('no', 'No es un gasto')}</select>`;
+  if (c.por === 'titular') {
+    extra = `<div class="mmeta bad">El aviso no dice de quién es la tarjeta.${c.ult4 ? ' Te lo pregunto una vez por tarjeta.' : ''}</div>`;
+    acc = `<button class="small primary" onclick="esMio('${id}',true)">Es mío</button><button class="small" onclick="esMio('${id}',false)">Es de una extensión</button>`;
+  } else if (c.sit === 'revisar' && c.por === 'medio') acc = `<select aria-label="Con qué pagaste" onchange="medioPago('${id}',this.value)">${op('', '¿Con qué pagaste?')}${op('credito|Visa', 'Visa crédito')}${op('credito|Mastercard', 'Mastercard crédito')}${op('cuenta', 'Débito o dinero en cuenta')}${op('otra', 'Otra tarjeta')}${op('no', 'No es un gasto')}</select>`;
   else if (c.sit === 'revisar') {
     extra = `<div class="mmeta bad">Tendría que estar en el resumen de ${mesNombre(c.mes)} y no lo encontré.</div>`;
     acc = `<button class="small" onclick="ajustarPago('${id}',{ya:true})">Ya está en el resumen</button><button class="small ghost danger" onclick="ajustarPago('${id}',{no:true})">Descartar</button>`;
@@ -967,14 +984,14 @@ function filaPago(c) {
     extra = `<div class="mmeta">${c.g ? `= ${esc(c.g.desc)}${c.g.cuota ? ' · ' + c.g.cuota : ''} · ${$(montoPesos(c.g, state.meses[c.mes]))} en ${mesCorto(c.mes)}${c.seguro ? '' : ' <span class="bad">· mismo monto y día, otro nombre</span>'}` : 'Marcado por vos'}</div>`;
     acc = `<button class="small ghost" onclick="separarPago('${id}')">No es el mismo</button>`;
   } else if (c.sit === 'transferencia') acc = `<button class="small" onclick="ajustarPago('${id}',{contar:true})">Es un gasto</button>`;
-  else if (c.sit === 'no') acc = `<button class="small" onclick="ajustarPago('${id}',{no:undefined})">Recuperar</button>`;
+  else if (c.sit === 'no') acc = `<button class="small" onclick="recuperarPago('${id}')">Recuperar</button>`;
   else if (c.sit === 'devuelto') acc = '';
   else acc = `<button class="small ghost danger" title="No es un gasto" aria-label="Descartar" onclick="ajustarPago('${id}',{no:true})">${ic('x')}</button>`;
   const con = c.medio === 'credito' ? (c.tarjeta ? `<span class="tag ${c.tarjeta.toLowerCase()}">${c.tarjeta}</span>` : 'crédito') : c.medio === 'cuenta' ? 'dinero en cuenta' : c.medio === 'debito' ? 'débito' : c.medio === 'otra' ? 'otra tarjeta' : '';
   const monto = c.moneda === 'USD' ? `U$S ${fmt.format(c.monto)}` : $(c.monto);
   return `<div class="mov"><div class="mtop"><span class="mdesc">${esc(c.comercio || 'Pago sin nombre')}</span><b class="mamt">${monto}</b></div>
     <div class="mmeta">${[fechaCorta(c.fecha), [c.fuente, ...(c.fuentes || [])].map(f => esc(FUENTES[f] || f)).join(' + '), con, c.ult4 ? 'terminada en ' + esc(c.ult4) : '', c.cuotas > 1 ? `${c.cuotas} cuotas de ${$(c.montoCuota)}` : ''].filter(Boolean).join(' · ')}</div>${extra}
-    <div class="msel">${['pendiente', 'cuenta', 'revisar'].includes(c.sit) ? quien + cat : ''}${acc}</div></div>`;
+    <div class="msel">${['pendiente', 'cuenta', 'revisar'].includes(c.sit) && c.por !== 'titular' ? quien + cat : ''}${acc}</div></div>`;
 }
 function renderProx() {
   const clas = clasificarPagos(), de = s => clas.filter(c => c.sit === s);
@@ -1029,15 +1046,18 @@ function abrirConexion() {
       <li><b>Darle solo los permisos que necesita.</b> En ⚙ Configuración del proyecto, tildá "Mostrar el archivo de manifiesto". Volvé al editor, abrí <b>appsscript.json</b>, reemplazá todo por esto y guardá. Son: leer mails, usar tu Drive, consultar Mercado Pago y correr solo.<br><button class="small" ${ok ? '' : 'disabled'} onclick="copiarLector('json')">Copiar los permisos</button></li>
       <li><b>Poner tu clave de Mercado Pago.</b> La sacás de <a href="https://www.mercadopago.com.ar/developers/panel/app" target="_blank" rel="noopener">Tus integraciones</a>: creá una aplicación y copiá el <b>Access Token</b> de producción. Pegalo en ⚙ Configuración del proyecto → Propiedades de la secuencia de comandos, con el nombre <b>MP_TOKEN</b>.
         <div class="bad" style="font-size:13px;margin-top:4px">Esa clave da acceso a tu cuenta: no la mandes por chat ni la pegues en esta página. Si te equivocás, la podés renovar ahí mismo.</div></li>
-      <li><b>Activar los avisos de tu banco.</b> En la banca online de BBVA: Mis gestiones → Mensajes y alertas → Notificación de consumos con tarjetas. Elegí que lleguen <b>por mail</b> y activá las dos tarjetas. Así entra también lo que pagás acercando el celular con Google o Apple, porque es la misma tarjeta.</li>
+      <li><b>Activar los avisos de tu banco.</b> En la banca online de BBVA: Mis gestiones → Mensajes y alertas → Notificación de consumos con tarjetas. Elegí que lleguen <b>por mail</b> y activá las dos tarjetas. Así entra también lo que pagás acercando el celular con Google o Apple, porque es la misma tarjeta. Los consumos de las extensiones no se anotan: solo los que dicen ${esc(nombresTitulares(true).replace(/"/g, '') || 'tu nombre')}.</li>
       <li><b>Probar.</b> En el editor elegí la función <b>probar</b> y tocá Ejecutar. Google te pide permiso y avisa que la app no está verificada, porque la creaste vos. Abajo vas a ver cuántos pagos encontró, sin guardar nada.</li>
       <li><b>Activar.</b> Si se ve bien, ejecutá <b>activar</b>. Desde ahí funciona solo. Para frenarlo, ejecutá <b>desactivar</b>.</li>
     </ol>
     <div style="text-align:right"><button class="primary" onclick="document.getElementById('conpag').remove()">Listo</button></div></div>`;
   document.body.appendChild(bg);
 }
+// Cardholder names as the statements print them, to tell the user's purchases from the additional cards'
+const nombresTitulares = mios => Object.keys(state.claves).filter(n => /^[^\d]+ [^\d]+$/.test(n) && (state.claves[n] === state.principal) === mios).map(n => JSON.stringify(n)).join(', ');
 async function copiarLector(cual) {
-  const t = document.getElementById(cual === 'gs' ? 'lectorGs' : 'lectorJson').textContent.trim().replace('__BUZON__', buzon.id || '');
+  const t = document.getElementById(cual === 'gs' ? 'lectorGs' : 'lectorJson').textContent.trim().replace('__BUZON__', buzon.id || '')
+    .replace('/*MIOS*/', () => nombresTitulares(true)).replace('/*OTROS*/', () => nombresTitulares(false));
   try { await navigator.clipboard.writeText(t); toast('📋 Copiado: pegalo en el editor de Google'); }
   catch (e) { toast('❌ El navegador no me dejó copiar'); }
 }
@@ -1053,12 +1073,15 @@ async function copiarLector(cual) {
 //                                  desactivar
 
 var BUZON = '__BUZON__';
+// Nombres como salen en tus tarjetas (los completa la página al copiar). Los mails del banco avisan también
+// los consumos de las extensiones: solo entran los que dicen tu nombre.
+var MIS_NOMBRES = [/*MIOS*/], OTROS_NOMBRES = [/*OTROS*/];
 var DIAS_MP = 45, DIAS_PRIMERA_VEZ = 90, DIAS_GUARDADOS = 400;
 var REMITENTES = { 'mercadopago.com': 'mp', 'mercadopago.com.ar': 'mp', 'modo.com.ar': 'modo', 'bbva.com': 'bbva', 'bbva.com.ar': 'bbva' };
 
 function activar() {
   desactivar();
-  leerPagos();
+  leerPagos(true);
   ScriptApp.newTrigger('leerPagos').timeBased().everyMinutes(15).create();
   console.log('Listo: busca tus pagos cada 15 minutos.');
 }
@@ -1077,22 +1100,27 @@ function probar() {
   } catch (e) { console.log('MERCADO PAGO: ' + e.message); }
   try {
     var m = pagosDeMails({}, 30);
-    console.log('MAILS: miré ' + m.vistos.length + ', ' + m.pagos.length + ' son pagos.');
+    console.log('MAILS: miré ' + m.vistos.length + ', ' + m.pagos.length + ' son pagos y ' + m.ajenos + ' de extensiones (no se anotan).');
+    if (!MIS_NOMBRES.length) console.log('  Falta tu nombre: subí un resumen a la página y volvé a copiar el programa.');
     m.pagos.slice(0, 15).forEach(function (p) { console.log('  ' + resumen(p)); });
     if (m.sinEntender.length) console.log('  Mails que no entendí (solo el asunto): ' + m.sinEntender.slice(0, 15).join(' | '));
   } catch (e) { console.log('MAILS: ' + e.message); }
 }
 function resumen(p) {
-  return [p.fecha, p.fuente, p.comercio || '(sin nombre)', p.moneda + ' ' + p.monto, p.medio || '¿medio?', p.tarjeta, p.cuotas > 1 ? p.cuotas + ' cuotas' : '', p.tipo, p.estado].filter(String).join(' · ');
+  return [p.fecha, p.fuente, p.comercio || '(sin nombre)', p.moneda + ' ' + p.monto, p.medio || '¿medio?', p.tarjeta, p.cuotas > 1 ? p.cuotas + ' cuotas' : '', p.tipo, p.estado, p.titular === 'duda' ? '¿es tuyo?: no dice tu nombre' : ''].filter(String).join(' · ');
 }
 
-function leerPagos() {
+function leerPagos(deNuevo) {   // the timer passes an event object here: only `true` starts over
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(1000)) return;
   try {
     var archivo = DriveApp.getFileById(BUZON), datos;
     var txt = archivo.getBlob().getDataAsString();
     datos = txt ? JSON.parse(txt) : {};   // if the file is damaged this throws and nothing is overwritten
+    if (deNuevo === true) {   // read every mail again, with the rules of this version
+      datos.pagos = (datos.pagos || []).filter(function (p) { return p.id.indexOf('mail-') !== 0; });
+      datos.mails = []; datos.actualizado = '';
+    }
     var antes = JSON.stringify([datos.pagos || [], datos.errores || []]);
     var porId = {}, errores = [], vistos = {};
     (datos.pagos || []).forEach(function (p) { porId[p.id] = p; });
@@ -1169,7 +1197,7 @@ function normalizarMP(p, yo) {
 // ===== Mails =====
 function pagosDeMails(vistos, dias) {
   var q = 'newer_than:' + dias + 'd from:(' + Object.keys(REMITENTES).join(' OR ') + ')';
-  var out = { pagos: [], vistos: [], sinEntender: [] }, pagina = null, leidos = 0;
+  var out = { pagos: [], vistos: [], sinEntender: [], ajenos: 0 }, pagina = null, leidos = 0;
   do {
     var l = Gmail.Users.Messages.list('me', { q: q, maxResults: 100, pageToken: pagina || undefined });
     (l.messages || []).forEach(function (x) {
@@ -1178,7 +1206,7 @@ function pagosDeMails(vistos, dias) {
       var m = Gmail.Users.Messages.get('me', x.id, { format: 'full' }), de = cabecera(m, 'From'), asunto = cabecera(m, 'Subject');
       out.vistos.push(x.id);
       var p = leerMail(de, asunto, textoMail(m.payload), Number(m.internalDate));
-      if (p) { p.id = 'mail-' + x.id; out.pagos.push(p); } else if (fuenteDe(de)) out.sinEntender.push(asunto);
+      if (p) { if (p.titular === 'otro') { out.ajenos++; return; } p.id = 'mail-' + x.id; out.pagos.push(p); } else if (fuenteDe(de)) out.sinEntender.push(asunto);
     });
     pagina = l.nextPageToken;
   } while (pagina && leidos < 100);
@@ -1203,6 +1231,18 @@ function sinHtml(h) {
   return h.replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&#36;/g, '$').replace(/&amp;/g, '&')
     .replace(/&aacute;/g, 'á').replace(/&eacute;/g, 'é').replace(/&iacute;/g, 'í').replace(/&oacute;/g, 'ó').replace(/&uacute;/g, 'ú').replace(/&ntilde;/g, 'ñ').replace(/\s+/g, ' ').trim();
 }
+// 'mio', 'otro' (an additional card) or 'duda'. The greeting does not count: the bank greets the
+// main holder also when it tells about somebody else's purchase.
+function titularDe(texto) {
+  var t = sinAcentos(texto).replace(/\b(HOLA|ESTIMAD[OA]|QUERID[OA]|BUEN[OA]S? (DIAS?|TARDES?|NOCHES?))[\s,:!]+([A-Z]+[ ]?){1,4}/g, ' ');
+  var esta = function (n) {
+    var p = sinAcentos(n).split(/\s+/), a = p[0], b = p[p.length - 1];
+    return new RegExp('\\b' + a + '(\\s+[A-Z.]+){0,2}\\s+' + b + '\\b|\\b' + b + '[\\s,/]+' + a + '\\b').test(t);
+  };
+  var yo = MIS_NOMBRES.some(esta), otro = OTROS_NOMBRES.some(esta);
+  return yo && !otro ? 'mio' : otro && !yo ? 'otro' : 'duda';
+}
+function sinAcentos(s) { return String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase(); }
 // The domain must be exactly one of the known ones (or a subdomain): "bbva.com.estafa.net" does not pass.
 function fuenteDe(de) {
   var m = String(de).match(/@([a-z0-9.-]+)>?\s*$/i), dom = m ? m[1].toLowerCase() : '';
@@ -1231,13 +1271,14 @@ function leerMail(de, asunto, texto, ms) {
   return {
     id: '', fuente: fuente, ts: new Date(ms).toISOString(), fecha: fechaAR(ms), monto: monto, bruto: monto, moneda: am[1] === '$' ? 'ARS' : 'USD',
     comercio: com ? com[1].trim() : '', medio: medio, tarjeta: medio === 'credito' ? marca : '', ult4: u4 ? u4[1] : '',
-    cuotas: cuotas > 0 && cuotas <= 48 ? cuotas : 1, montoCuota: 0, tipo: /transferencia|transferiste/i.test(asunto) ? 'transferencia' : 'compra', estado: 'aprobado'
+    cuotas: cuotas > 0 && cuotas <= 48 ? cuotas : 1, montoCuota: 0, tipo: /transferencia|transferiste/i.test(asunto) ? 'transferencia' : 'compra', estado: 'aprobado',
+    titular: fuente === 'bbva' ? titularDe(t) : 'mio'
   };
 }
 function fechaAR(ms) { return new Date(ms - 3 * 3600000).toISOString().slice(0, 10); }   // Argentina is always UTC-3
 function redondo(n) { return Math.round(n * 100) / 100; }
 
-if (typeof module !== 'undefined') module.exports = { normalizarMP: normalizarMP, leerMail: leerMail, fuenteDe: fuenteDe, sinHtml: sinHtml };
+if (typeof module !== 'undefined') module.exports = { normalizarMP: normalizarMP, leerMail: leerMail, fuenteDe: fuenteDe, sinHtml: sinHtml, nombres: function (a, b) { MIS_NOMBRES = a; OTROS_NOMBRES = b; } };
 
 </script>
 <script type="text/plain" id="lectorJson">
