@@ -693,6 +693,11 @@ function pagosDetectados() {
     if (c.ajena && a.mio !== true) d.no = true;
     d.montoCuota = p.montoCuota > 0 ? p.montoCuota : d.monto / d.cuotas;
     d.nota = a.nota || '';
+    if (p.tipo === 'transferencia' && (!String(p.comercio || '').trim() || /^varios$/i.test(String(p.comercio).trim()))) d.comercio = 'Transferencia' + (p.destNombre ? ' a ' + String(p.destNombre).slice(0, 60) : '');
+    // Row of Ingresos y gastos it goes to (Verdulería...): chosen for this one, or remembered for whom it was paid to
+    const reglaFila = (state.filaDest || {})[claveDest(p)];
+    d.fila = a.fila !== undefined ? a.fila : reglaFila || '';
+    if (d.fila && !(state.presu && state.presu.filas.some(f => f.id === d.fila && !f.auto))) d.fila = '';
     d.asig = a.asig !== undefined ? a.asig : state.principal;
     d.cat = a.cat !== undefined ? a.cat : categoriaAuto({ desc: p.comercio || '', tarjeta: '', cuota: '' });
     if (state.peajes && a.peaje !== false && pareceaPeaje(d)) {
@@ -778,7 +783,7 @@ function clasificarPagos() {
     if (d.duda) return { ...d, sit: 'revisar', por: 'titular' };
     if (d.ya) return { ...d, sit: 'unido', seguro: true };
     if (d.estado === 'devuelto' || d.monto < 0.005) return { ...d, sit: 'devuelto' };
-    if (d.tipo === 'transferencia' && !d.contar) return { ...d, sit: 'transferencia' };
+    if (d.tipo === 'transferencia' && !d.contar) return { ...d, sit: 'transferencia', mes: d.fecha.slice(0, 7) };
     if (d.medio === 'debito' || d.medio === 'cuenta') return { ...d, sit: 'cuenta', mes: d.fecha.slice(0, 7) };
     if (d.medio === 'otra') return { ...d, sit: 'otra' };
     if (!d.medio || !d.tarjeta) return { ...d, sit: 'revisar', por: 'medio' };
@@ -862,16 +867,43 @@ function proyeccion(k, pid = state.principal, clas = clasificarPagos()) {
   return { k, tarjetas, fijos, totTarj, totFijos, total: totTarj + totFijos };
 }
 // Paid with account money or debit in a calendar month: money already gone, never part of a card statement.
-function gastoCuenta(k, pid = state.principal, clas = clasificarPagos()) {
-  return clas.filter(c => c.sit === 'cuenta' && c.mes === k).reduce((a, c) => a + pesosDet(c, c.monto) * fracDet(c, pid), 0);
+// sit 'transferencia': money sent with a transfer (the user takes out the ones that were not an expense).
+// The ones sent to a row of their own (Verdulería...) count there, not here.
+function gastoCuenta(k, pid = state.principal, clas = clasificarPagos(), sit = 'cuenta') {
+  return clas.filter(c => c.sit === sit && c.mes === k && !c.fila).reduce((a, c) => a + pesosDet(c, c.monto) * fracDet(c, pid), 0);
 }
 
 // The same for the row in Ingresos y gastos, asked once per cell: classify only when something changed.
 let cuentaMemo = {};
-function cuentaPresu(k) {
+function clasMemo() {
   if (cuentaMemo.s !== state || cuentaMemo.b !== buzon || cuentaMemo.a !== state.actualizado) cuentaMemo = { s: state, b: buzon, a: state.actualizado, clas: clasificarPagos() };
-  return cuentaMemo.clas.some(c => c.sit === 'cuenta' && c.mes === k) ? gastoCuenta(k, state.principal, cuentaMemo.clas) : null;
+  return cuentaMemo.clas;
 }
+function cuentaPresu(k, sit = 'cuenta') {
+  const clas = clasMemo();
+  return clas.some(c => c.sit === sit && c.mes === k && !c.fila) ? gastoCuenta(k, state.principal, clas, sit) : null;
+}
+// Detected payments sent to a row typed by hand (Verdulería): null when there are none that month.
+function detectadoFila(k, filaId) {
+  const xs = clasMemo().filter(c => c.fila === filaId && c.mes === k && ['cuenta', 'transferencia'].includes(c.sit));
+  return xs.length ? xs.reduce((a, c) => a + pesosDet(c, c.monto) * fracDet(c, state.principal), 0) : null;
+}
+// Who the money went to: the Mercado Pago account it was paid to, or else the shop's name.
+function claveDest(p) {
+  if (p.dest) return 'dest:' + p.dest;
+  const c = comercio(p.comercio || '');
+  return c && c !== 'Transferencia' && !/^varios$/i.test(c) && !GENERICOS.includes(c) ? 'com:' + c : '';
+}
+function filaPago_(id, filaId) {
+  const p = buzon.pagos.find(x => x.id === id), k = p && claveDest(p);
+  if (k) { state.filaDest = state.filaDest || {}; if (filaId) state.filaDest[k] = filaId; else delete state.filaDest[k]; }
+  ajustarPago(id, { fila: filaId });
+  const f = state.presu.filas.find(x => x.id === filaId);
+  if (f) toast(`✓ Va en ${f.nombre}${k ? '. Lo próximo que le pagues a ese mismo destino va solo ahí.' : ''}`, 6000);
+}
+const selectFila = c => `<select aria-label="En qué fila de Ingresos y gastos va" class="${c.fila ? '' : 'sincat'}" onchange="filaPago_('${esc(c.id)}',this.value)">
+  <option value="">${c.sit === 'transferencia' ? 'Fila: Transferencias' : 'Fila: QR y dinero en cuenta'}</option>
+  ${state.presu.filas.filter(f => f.tipo === 'gasto' && !f.auto).map(f => `<option value="${f.id}" ${c.fila === f.id ? 'selected' : ''}>Va en: ${esc(f.nombre)}</option>`).join('')}</select>`;
 
 // Until its statement arrives, a card row of Ingresos y gastos shows what Próximo mes estimates (cuotas, purchases
 // detected, monthly charges). Only for the months that come after the last statement, up to next month or the
@@ -1041,9 +1073,15 @@ function proyFijo(id, va) {
   save(); render();
 }
 function sonPeajes() { state.peajes = true; save(); render(); toast('✓ Los pagos sin nombre quedaron como Peaje'); }
-function sumarCuentaPresu(si) {
-  if (si && !state.presu.filas.some(f => f.auto === 'Cuenta')) state.presu.filas.push({ id: 'cuenta_det', nombre: 'Pagos con dinero en cuenta', tipo: 'gasto', auto: 'Cuenta' });
-  if (!si) state.presu.filas = state.presu.filas.filter(f => f.auto !== 'Cuenta');
+// Rows of Ingresos y gastos filled with the payments detected: auto 'Cuenta' (QR, account money, debit) and 'Transf'.
+const FILAS_AUTO = { Cuenta: { id: 'cuenta_det', nombre: 'QR y dinero en cuenta' }, Transf: { id: 'transf_det', nombre: 'Transferencias' } };
+function sumarCuentaPresu(si, cual = 'Cuenta') {
+  if (si && !state.presu.filas.some(f => f.auto === cual)) {
+    const f = { ...FILAS_AUTO[cual], tipo: 'gasto', auto: cual }, i = state.presu.filas.findIndex(x => x.auto === 'Mastercard' || x.auto === 'Visa');
+    let j = i; while (j >= 0 && j + 1 < state.presu.filas.length && state.presu.filas[j + 1].auto) j++;   // next to the other automatic rows
+    if (i >= 0) state.presu.filas.splice(j + 1, 0, f); else state.presu.filas.push(f);
+  }
+  if (!si) state.presu.filas = state.presu.filas.filter(f => f.auto !== cual);
   save(); render();
 }
 
@@ -1055,7 +1093,7 @@ function filaPago(c) {
   const quien = `<select class="who" aria-label="De quién es" onchange="quienPago('${id}',this.value)">${personasOrden().map(p => `<option value="${p.id}" ${!mitad && c.asig === p.id ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}
     ${otros.map(p => `<option value="m|${p.id}" ${mitad === p.id ? 'selected' : ''}>Mitad con ${esc(p.nombre)}</option>`).join('')}</select>`;
   const cat = `<select class="cat ${c.cat ? '' : 'sincat'}" aria-label="Categoría" onchange="catPago('${id}',this.value)">${opcionesCat(c.cat)}</select>`;
-  const op = (v, t) => `<option value="${v}">${t}</option>`, editable = ['pendiente', 'cuenta', 'revisar'].includes(c.sit) && c.por !== 'titular';
+  const op = (v, t) => `<option value="${v}">${t}</option>`, editable = ['pendiente', 'cuenta', 'revisar', 'transferencia'].includes(c.sit) && c.por !== 'titular';
   let acc = '', extra = '';
   if (c.por === 'titular') {
     extra = `<div class="mmeta bad">El aviso no dice de quién es la tarjeta.${c.ult4 ? ' Te lo pregunto una vez por tarjeta.' : ''}</div>`;
@@ -1067,8 +1105,7 @@ function filaPago(c) {
   } else if (c.sit === 'unido') {
     extra = `<div class="mmeta">${c.g ? `= ${esc(c.g.desc)}${c.g.cuota ? ' · ' + c.g.cuota : ''} · ${$(montoPesos(c.g, state.meses[c.mes]))} en ${mesCorto(c.mes)}${c.seguro ? '' : ' <span class="bad">· mismo monto y día, otro nombre</span>'}` : 'Marcado por vos'}</div>`;
     acc = `<button class="small ghost" onclick="separarPago('${id}')">No es el mismo</button>`;
-  } else if (c.sit === 'transferencia') acc = `<button class="small" onclick="ajustarPago('${id}',{contar:true})">Es un gasto</button>`;
-  else if (c.sit === 'no') acc = `<button class="small" onclick="recuperarPago('${id}')">Recuperar</button>`;
+  } else if (c.sit === 'no') acc = `<button class="small" onclick="recuperarPago('${id}')">Recuperar</button>`;
   else if (c.sit === 'devuelto') acc = '';
   else acc = (c.peaje ? `<button class="small ghost" onclick="ajustarPago('${id}',{peaje:false})">No es peaje</button>` : '') + `<button class="small ghost danger" title="No es un gasto" aria-label="Descartar" onclick="ajustarPago('${id}',{no:true})">${ic('x')}</button>`;
   const con = c.medio === 'credito' ? (c.tarjeta ? `<span class="tag ${c.tarjeta.toLowerCase()}">${c.tarjeta}</span>` : 'crédito') : c.medio === 'cuenta' ? 'dinero en cuenta' : c.medio === 'debito' ? 'débito' : c.medio === 'otra' ? 'otra tarjeta' : '';
@@ -1076,6 +1113,7 @@ function filaPago(c) {
   return `<div class="mov"><div class="mtop"><span class="mdesc">${esc(c.comercio || 'Pago sin nombre')}</span><b class="mamt">${monto}</b></div>
     <div class="mmeta">${[fechaCorta(c.fecha), [c.fuente, ...(c.fuentes || [])].map(f => esc(FUENTES[f] || f)).join(' + '), con, c.ult4 ? 'terminada en ' + esc(c.ult4) : '', c.cuotas > 1 ? `${c.cuotas} cuotas de ${$(c.montoCuota)}` : ''].filter(Boolean).join(' · ')}</div>${extra}
     ${c.nota ? `<div class="nota" role="button" tabindex="0" title="Editar la nota" onclick="abrirNotaPago('${id}')">📝 ${esc(c.nota)}</div>` : ''}
+    ${['cuenta', 'transferencia'].includes(c.sit) ? `<div class="msel">${selectFila(c)}</div>` : ''}
     <div class="msel">${editable ? quien + cat : ''}${editable && !c.nota ? `<button class="small ghost lnotabtn" title="Anotar qué es" aria-label="Anotar qué es" onclick="abrirNotaPago('${id}')">${ic('note')}</button>` : ''}${acc}</div></div>`;
 }
 // Account payments of some months, with each month's tolls folded in one line
@@ -1103,7 +1141,7 @@ function renderProx() {
       <div class="stat me"><div class="lbl">Vas a pagar en ${mesNombre(k).split(' ')[0].toLowerCase()}</div><div class="val">${$0(p.total)}</div><div class="hint">${p.tarjetas.some(x => !x.real) ? 'por ahora, con lo que se sabe hoy' : 'con los resúmenes ya cargados'}</div></div>
       <div class="stat"><div class="lbl">Tarjetas (tu parte)</div><div class="val">${$0(p.totTarj)}</div></div>
       <div class="stat"><div class="lbl">Gastos fijos</div><div class="val">${$0(p.totFijos)}</div></div>
-      <div class="stat"><div class="lbl">Ya salió de tu cuenta en ${mesNombre(hoyK).split(' ')[0].toLowerCase()}</div><div class="val">${$0(gastoCuenta(hoyK, state.principal, clas))}</div><div class="hint">no se suma a lo que vas a pagar</div></div>
+      <div class="stat"><div class="lbl">Ya salió de tu cuenta en ${mesNombre(hoyK).split(' ')[0].toLowerCase()}</div><div class="val">${$0(de('cuenta').concat(de('transferencia')).filter(c => c.mes === hoyK).reduce((a, c) => a + pesosDet(c, c.monto) * fracDet(c, state.principal), 0))}</div><div class="hint">QR, débito y transferencias · no se suma a lo que vas a pagar</div></div>
     </div>`;
   if (revisar.length) h += `<div class="card"><h2>Para revisar <span class="sub">${revisar.length} pago${revisar.length === 1 ? '' : 's'} que todavía no ${revisar.length === 1 ? 'se cuenta' : 'se cuentan'}</span></h2>${revisar.map(filaPago).join('')}</div>`;
   h += `<div class="card"><h2>Tarjetas en ${mesNombre(k)} <span class="sub">solo tu parte · sin impuestos ni percepciones, que se saben recién con el resumen</span></h2>
@@ -1113,17 +1151,28 @@ function renderProx() {
   <div class="card"><h2>Gastos fijos <span class="sub">de Ingresos y gastos · destildá lo que no va</span></h2>
     ${p.fijos.length ? p.fijos.map(f => `<label class="lrow ${f.fuera ? 'proxfuera' : ''}"><span><input type="checkbox" ${f.fuera ? '' : 'checked'} onchange="proyFijo('${f.id}',this.checked)"> ${esc(f.nombre)} <span class="muted">· ${f.cargado ? 'cargado' : 'como en ' + mesNombre(mesAntes(k)).split(' ')[0].toLowerCase()}</span>${f.enTarjeta && !f.fuera ? '<br><span class="bad" style="font-size:12.5px">¿Ya está en la tarjeta? Hay algo de la misma categoría y casi el mismo monto.</span>' : ''}</span><b>${$0(f.monto)}</b></label>`).join('') : '<p class="muted">Aparecen acá las filas con monto en los últimos dos meses, o las que ya cargaste para este mes.</p>'}</div>`;
   if (pend.length) h += `<div class="card"><h2>Compras con tarjeta que esperan el resumen <span class="sub">cuando subas el PDF se enganchan solas</span></h2>${pend.map(filaPago).join('')}</div>`;
+  const casilla = (cual, txt) => `<label class="proxsw"><input type="checkbox" ${state.presu.filas.some(f => f.auto === cual) ? 'checked' : ''} onchange="sumarCuentaPresu(this.checked,'${cual}')"> ${txt}</label>`;
+  const ayudaFila = '<p class="muted" style="font-size:13px;margin:0 0 6px">Con <b>Va en</b> lo mandás a una fila tuya, como Verdulería: se suma ahí solo y la próxima vez que le pagues a ese mismo destino ya va directo. Si en esa fila escribís un monto a mano, se usa el tuyo.</p>';
   if (cta.length) {
-    const este = cta.filter(c => c.mes === hoyK), antes = cta.filter(c => c.mes !== hoyK), on = state.presu.filas.some(f => f.auto === 'Cuenta');
+    const este = cta.filter(c => c.mes === hoyK), antes = cta.filter(c => c.mes !== hoyK);
     const sin = state.peajes ? [] : cta.filter(pareceaPeaje);
-    h += `<div class="card"><h2>Pagado con dinero en cuenta o débito <span class="sub">${mesNombre(hoyK)}</span></h2>
-      <label class="proxsw"><input type="checkbox" ${on ? 'checked' : ''} onchange="sumarCuentaPresu(this.checked)"> Sumarlo solo en Ingresos y gastos <span class="muted">· si ya anotás alguno a mano, borralo de ahí para no contarlo dos veces</span></label>
+    h += `<div class="card"><h2>Pagado con QR, dinero en cuenta o débito <span class="sub">${mesNombre(hoyK)}</span></h2>
+      ${casilla('Cuenta', 'Sumar solos en Ingresos y gastos los que no van en otra fila')}${ayudaFila}
       ${sin.length >= 3 ? `<div class="copiasbox"><div class="copiarow" style="border:0;margin:0;padding:0"><span>Hay <b>${sin.length} pagos chicos sin nombre</b> por ${$0(sin.reduce((a, c) => a + c.monto, 0))}. ¿Son peajes de TelePASE?</span><span class="sp"></span><button class="small primary" onclick="sonPeajes()">Sí, son peajes</button></div></div>` : ''}
       ${listaCuenta(este) || '<p class="muted">Nada este mes.</p>'}
       ${antes.length ? `<details class="proxg"><summary><span>Meses anteriores <span class="muted">(${antes.length})</span></span></summary>${listaCuenta(antes)}</details>` : ''}</div>`;
   }
+  const tr = de('transferencia');
+  if (tr.length) {
+    const este = tr.filter(c => c.mes === hoyK), antes = tr.filter(c => c.mes !== hoyK);
+    h += `<div class="card"><h2>Transferencias que hiciste <span class="sub">${mesNombre(hoyK)} · ${$0(este.reduce((a, c) => a + c.monto, 0))}</span></h2>
+      ${casilla('Transf', 'Sumar solas en Ingresos y gastos las que no van en otra fila')}${ayudaFila}
+      <p class="muted" style="font-size:13px;margin:0 0 6px">Si una no fue un gasto (plata a otra cuenta tuya, algo que después te devuelven), sacala con la ✕.</p>
+      ${este.map(filaPago).join('') || '<p class="muted">Nada este mes.</p>'}
+      ${antes.length ? `<details class="proxg"><summary><span>Meses anteriores <span class="muted">(${antes.length})</span></span></summary>${antes.map(filaPago).join('')}</details>` : ''}</div>`;
+  }
   const plegado = (tit, xs) => xs.length ? `<details class="card"><summary>${tit} (${xs.length})</summary>${xs.map(filaPago).join('')}</details>` : '';
-  h += plegado('Ya están en un resumen, no se cuentan de nuevo', uni) + plegado('Transferencias: no se cuentan', de('transferencia')) +
+  h += plegado('Ya están en un resumen, no se cuentan de nuevo', uni) +
     plegado('Pagados con otra tarjeta', de('otra')) + plegado('De meses sin resumen cargado: no se cuentan', de('viejo')) + plegado('Devueltos', de('devuelto')) + plegado('Descartados', de('no'));
   const act = buzon.actualizado ? new Date(buzon.actualizado).toLocaleString('es-AR', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
   h += `<div class="card"><h2>Detección automática</h2>
@@ -1271,6 +1320,7 @@ function pagosMercadoPago(token, dias) {
   }
   return { pagos: Object.keys(pagos).map(function (k) { return pagos[k]; }), leidos: leidos, tipos: tipos };
 }
+function nombreDe(c) { c = c || {}; return String([c.first_name, c.last_name].filter(Boolean).join(' ') || c.nickname || '').slice(0, 60); }
 function cobradorDe(p) { return String(p.collector_id || (p.collector && p.collector.id) || ''); }
 // A Mercado Pago payment as the page wants it; null if it is not money the user paid.
 function normalizarMP(p, yo) {
@@ -1289,7 +1339,7 @@ function normalizarMP(p, yo) {
     moneda: p.currency_id || 'ARS', comercio: String(p.statement_descriptor || p.description || '').slice(0, 80),
     medio: medio, tarjeta: medio === 'credito' ? marca : '', ult4: (p.card && p.card.last_four_digits) || '',
     cuotas: cuotas, montoCuota: cuotas > 1 ? redondo(det.installment_amount || bruto / cuotas) : 0,
-    tipo: p.operation_type === 'money_transfer' ? 'transferencia' : 'compra', estado: monto > 0 ? 'aprobado' : 'devuelto'
+    dest: cobradorDe(p), destNombre: nombreDe(p.collector), tipo: p.operation_type === 'money_transfer' ? 'transferencia' : 'compra', estado: monto > 0 ? 'aprobado' : 'devuelto'
   };
 }
 
@@ -2868,10 +2918,10 @@ function renderPresuCelu() {
     const ocultas = filas.filter(f => filaDormida(f) && !valorManual(k, f.id));
     for (const f of filas) {
       if (ocultas.includes(f) && !ui.presuDormidas) continue;
-      const man = valorManual(k, f.id), au = f.auto ? autoTarjeta(k, f.auto) : null, cp = copiaDe(k, f), es = f.auto && au === null ? estimadoTarjeta(k, f.auto) : null;
+      const man = valorManual(k, f.id), au = f.auto ? autoTarjeta(k, f.auto) : null, cp = copiaDe(k, f), es = f.auto && au === null ? estimadoTarjeta(k, f.auto) : null, dt = !f.auto && f.tipo === 'gasto' ? detectadoFila(k, f.id) : null;
       h += `<div class="lrow ${cp ? 'copiada' : ''}"><div class="lnom">${esc(f.nombre)}${f.auto ? ' <span class="tag mem">auto</span>' : ''}${selectCatFila(f)}</div>
-        <input type="text" inputmode="decimal" class="lval ${f.auto && man === null && au !== null ? 'esauto' : ''} ${man === null && es !== null ? 'estim' : ''} ${f.auto && man !== null ? 'override' : ''}" data-focus="p|${k}|${f.id}"
-          value="${man !== null ? fmtCelda(Math.round(man)) : ''}" data-exact="${man !== null && man !== Math.round(man) ? fmtCelda(man) : ''}" placeholder="${au !== null ? fmtCelda(Math.round(au)) : es !== null ? '≈ ' + fmtCelda(Math.round(es)) : ''}" title="${es !== null ? TIT_ESTIMADO + $(es) : ''}"
+        <input type="text" inputmode="decimal" class="lval ${man === null && (f.auto ? au !== null : dt !== null) ? 'esauto' : ''} ${man === null && es !== null ? 'estim' : ''} ${f.auto && man !== null ? 'override' : ''}" data-focus="p|${k}|${f.id}"
+          value="${man !== null ? fmtCelda(Math.round(man)) : ''}" data-exact="${man !== null && man !== Math.round(man) ? fmtCelda(man) : ''}" placeholder="${au !== null ? fmtCelda(Math.round(au)) : es !== null ? '≈ ' + fmtCelda(Math.round(es)) : dt !== null ? fmtCelda(Math.round(dt)) : ''}" title="${es !== null ? TIT_ESTIMADO + $(es) : dt !== null ? TIT_DETECTADO + $(dt) : ''}"
           enterkeyhint="next" oninput="tipeoPresu(this,'${k}','${f.id}')" onchange="setPresu('${k}','${f.id}',this.value)" onfocus="if(this.dataset.exact)this.value=this.dataset.exact">
         <button class="small ghost lnotabtn ${notaPresu(k, f.id) ? 'on' : ''}" aria-label="Nota de ${esc(f.nombre)} en ${mesNombre(k)}" onclick="abrirNotaPresu('${k}','${f.id}')">${ic('note')}</button></div>
         ${notaPresu(k, f.id) ? `<div class="nota lnota" onclick="abrirNotaPresu('${k}','${f.id}')">${esc(notaPresu(k, f.id))}</div>` : ''}`;
@@ -3278,6 +3328,7 @@ const mesKey = (y, m) => y + '-' + String(m).padStart(2, '0');
 // My share of a card in that month (from the uploaded statements), or null if not loaded.
 function autoTarjeta(k, tarjeta) {
   if (tarjeta === 'Cuenta') return cuentaPresu(k);
+  if (tarjeta === 'Transf') return cuentaPresu(k, 'transferencia');
   const mes = state.meses[k];
   if (!mes || !mes.resumenes[tarjeta]) return null;
   return (totalesPorTarjeta(mes)[state.principal] || {})[tarjeta] || 0;
@@ -3352,6 +3403,7 @@ function cajaCopias(ks) {
     ${items.map(({ k, f, de }) => `<div class="copiarow"><span><b>${esc(f.nombre)}</b> <span class="muted">· ${mesNombre(k)} · igual que ${mesNombre(de)}</span></span><span class="sp"></span><b>${$0(valorManual(k, f.id))}</b>
       <button class="small" onclick="confirmarCopia('${k}','${f.id}',true)">✓ Va</button><button class="small danger" onclick="confirmarCopia('${k}','${f.id}',false)">✕ No va</button></div>`).join('')}</div>`;
 }
+const TIT_DETECTADO = 'Pagos detectados que mandaste a esta fila (Próximo mes): ';
 const TIT_ESTIMADO = 'Estimado hasta que subas el resumen (cuotas, compras detectadas y lo de todos los meses; sin impuestos): ';
 function valorManual(k, id) { const v = (state.presu.valores[k] || {})[id]; return v === undefined || v === null ? null : v; }
 // real: leave out the estimates of cards whose statement is not loaded yet (for the Excel file)
@@ -3359,6 +3411,7 @@ function valorPresu(k, f, real) {
   const v = valorManual(k, f.id);
   if (v !== null) return v;
   if (f.auto) { const a = autoTarjeta(k, f.auto); return a !== null ? a : real ? 0 : estimadoTarjeta(k, f.auto) || 0; }
+  if (f.tipo === 'gasto') return detectadoFila(k, f.id) || 0;
   return 0;
 }
 // A row "sleeps" when it had amounts before but none in the last 3 months (this one included)
@@ -3380,7 +3433,7 @@ function totalesPresu(k) {
   const t = { ingreso: 0, gasto: 0, ahorro: 0 };
   for (const f of state.presu.filas) t[f.tipo] += valorPresu(k, f);
   t.queda = t.ingreso - t.gasto - t.ahorro;
-  t.hay = state.presu.filas.some(f => valorManual(k, f.id) !== null || (f.auto && (autoTarjeta(k, f.auto) !== null || estimadoTarjeta(k, f.auto) !== null)));
+  t.hay = state.presu.filas.some(f => valorManual(k, f.id) !== null || (f.auto && (autoTarjeta(k, f.auto) !== null || estimadoTarjeta(k, f.auto) !== null)) || (!f.auto && f.tipo === 'gasto' && detectadoFila(k, f.id) !== null));
   return t;
 }
 function parsePlata(s) {
@@ -3558,16 +3611,16 @@ function renderPresu() {
       if (dorm && !verDorm) continue;
       const vals = ks.map(k => valorPresu(k, f));
       h += `<tr class="${dorm ? 'dormida' : ''}"><td class="concepto"><div class="fila">
-          <input type="text" class="nom" value="${esc(f.nombre)}" onchange="renombrarFila('${f.id}',this.value)" title="${f.auto === 'Cuenta' ? 'Se completa sola con los pagos detectados' : f.auto ? 'Se completa sola con tu parte de la ' + f.auto : 'Renombrar'}">
+          <input type="text" class="nom" value="${esc(f.nombre)}" onchange="renombrarFila('${f.id}',this.value)" title="${f.auto === 'Cuenta' || f.auto === 'Transf' ? 'Se completa sola con los pagos detectados (Próximo mes)' : f.auto ? 'Se completa sola con tu parte de la ' + f.auto : 'Renombrar'}">
           <button class="small ghost" title="Subir" onclick="moverFila('${f.id}',-1)">↑</button><button class="small ghost" title="Bajar" onclick="moverFila('${f.id}',1)">↓</button>
           ${f.auto ? '<span class="tag mem" title="Automático desde los resúmenes">auto</span>' : `<button class="small ghost danger" title="Borrar fila" onclick="borrarFila('${f.id}')">✕</button>`}
         </div>${selectCatFila(f)}</td>` +
         ks.map(k => {
-          const man = valorManual(k, f.id), au = f.auto ? autoTarjeta(k, f.auto) : null, es = f.auto && au === null ? estimadoTarjeta(k, f.auto) : null;
-          const ph = au !== null ? fmtCelda(Math.round(au)) : es !== null ? '≈ ' + fmtCelda(Math.round(es)) : '';
+          const man = valorManual(k, f.id), au = f.auto ? autoTarjeta(k, f.auto) : null, es = f.auto && au === null ? estimadoTarjeta(k, f.auto) : null, dt = !f.auto && f.tipo === 'gasto' ? detectadoFila(k, f.id) : null;
+          const ph = au !== null ? fmtCelda(Math.round(au)) : es !== null ? '≈ ' + fmtCelda(Math.round(es)) : dt !== null ? fmtCelda(Math.round(dt)) : '';
           const cp = copiaDe(k, f);
-          return `<td class="n celdanota ${notaPresu(k, f.id) ? 'connota' : ''} ${cp ? 'copiada' : ''}">${cp ? `<button class="copiabtn" title="Copiado de ${mesNombre(cp)} (mismo monto). Tocá para confirmar que va en ${mesNombre(k)}; si no va, borrá el monto." aria-label="Confirmar ${esc(f.nombre)} de ${mesNombre(k)}" onclick="confirmarCopia('${k}','${f.id}',true)">⇠</button>` : ''}<input type="text" class="celda ${man === null && es !== null ? 'estim' : ''} ${f.auto && man === null && au !== null ? 'esauto' : ''} ${f.auto && man !== null ? 'override' : ''}" data-focus="p|${k}|${f.id}"
-            value="${man !== null ? fmtCelda(Math.round(man)) : ''}" data-exact="${man !== null && man !== Math.round(man) ? fmtCelda(man) : ''}" placeholder="${ph}" title="${au !== null ? 'Automático: ' + $(au) + (man !== null ? ' · borrá el valor para volver al automático' : '') : es !== null ? TIT_ESTIMADO + $(es) : ''}"
+          return `<td class="n celdanota ${notaPresu(k, f.id) ? 'connota' : ''} ${cp ? 'copiada' : ''}">${cp ? `<button class="copiabtn" title="Copiado de ${mesNombre(cp)} (mismo monto). Tocá para confirmar que va en ${mesNombre(k)}; si no va, borrá el monto." aria-label="Confirmar ${esc(f.nombre)} de ${mesNombre(k)}" onclick="confirmarCopia('${k}','${f.id}',true)">⇠</button>` : ''}<input type="text" class="celda ${man === null && es !== null ? 'estim' : ''} ${man === null && (f.auto ? au !== null : dt !== null) ? 'esauto' : ''} ${f.auto && man !== null ? 'override' : ''}" data-focus="p|${k}|${f.id}"
+            value="${man !== null ? fmtCelda(Math.round(man)) : ''}" data-exact="${man !== null && man !== Math.round(man) ? fmtCelda(man) : ''}" placeholder="${ph}" title="${au !== null ? 'Automático: ' + $(au) + (man !== null ? ' · borrá el valor para volver al automático' : '') : es !== null ? TIT_ESTIMADO + $(es) : dt !== null ? TIT_DETECTADO + $(dt) + (man !== null ? ' · se usa lo que escribiste: borralo para usar lo detectado' : '') : ''}"
             oninput="tipeoPresu(this,'${k}','${f.id}')" onchange="setPresu('${k}','${f.id}',this.value)" onfocus="if(this.dataset.exact)this.value=this.dataset.exact;this.select()">${botonNotaPresu(k, f)}</td>`;
         }).join('') +
         `<td class="n"><b>${$0(vals.reduce((a, b) => a + b, 0))}</b></td><td class="n muted">${$0(prom(vals))}</td></tr>`;
