@@ -689,6 +689,7 @@ function pagosDetectados() {
     d.duda = p.titular === 'duda' && a.mio !== true && !c.mio;
     if (c.ajena && a.mio !== true) d.no = true;
     d.montoCuota = p.montoCuota > 0 ? p.montoCuota : d.monto / d.cuotas;
+    d.nota = a.nota || '';
     d.asig = a.asig !== undefined ? a.asig : state.principal;
     d.cat = a.cat !== undefined ? a.cat : categoriaAuto({ desc: p.comercio || '', tarjeta: '', cuota: '' });
     if (state.peajes && a.peaje !== false && pareceaPeaje(d)) {
@@ -792,6 +793,7 @@ function heredarDetectados(tarjeta, mk) {
     const a = (state.ajustesPagos || {})[c.id] || {}, g = c.g, rk = reglaKey(g.tarjeta, g);
     if (a.asig !== undefined && !cambiado(g)) { aplicarAsignacion(g, a.asig); if (rk) state.reglas[rk] = a.asig; }
     if (a.cat && !g.catManual) { g.cat = a.cat; g.catManual = true; if (rk) state.catCuota[rk] = a.cat; }
+    if (a.nota && !g.nota) { g.nota = a.nota; if (rk) { state.notas = state.notas || {}; state.notas[rk] = a.nota; } }   // installments: it follows them
   }
   return n;
 }
@@ -833,7 +835,7 @@ function proyeccion(k, pid = state.principal, clas = clasificarPagos()) {
     for (const c of pend) {
       const i = mesesEntre(c.mes, k);
       if (i < 0 || i >= c.cuotas || !fracDet(c, pid)) continue;
-      nuevos.push({ desc: c.comercio || 'Pago', monto: pesosDet(c, c.montoCuota) * fracDet(c, pid), nota: fechaCorta(c.fecha) + (c.cuotas > 1 ? ` · cuota ${i + 1} de ${c.cuotas}` : ''), fecha: c.fecha });
+      nuevos.push({ desc: (c.comercio || 'Pago') + (c.nota ? ' · ' + c.nota : ''), monto: pesosDet(c, c.montoCuota) * fracDet(c, pid), nota: fechaCorta(c.fecha) + (c.cuotas > 1 ? ` · cuota ${i + 1} de ${c.cuotas}` : ''), fecha: c.fecha });
     }
     const prox = k0 && mesesEntre(k0, k) === 1;
     const repetidos = repetidosTarjeta(t, pid)
@@ -934,6 +936,28 @@ function esMio(id, si) {
   if (p && p.ult4) { state.tarjetasConocidas = state.tarjetasConocidas || {}; const { mio, ajena, ...c } = state.tarjetasConocidas[p.ult4] || {}; state.tarjetasConocidas[p.ult4] = { ...c, [si ? 'mio' : 'ajena']: true }; }
   ajustarPago(id, si ? { mio: true } : { no: true });
 }
+// "What is it": written before the statement arrives, it goes to the statement line (and to its next installments).
+function abrirNotaPago(id) {
+  const c = pagosDetectados().find(x => x.id === id); if (!c) return;
+  document.getElementById('pnota')?.remove();
+  const bg = document.createElement('div'); bg.className = 'modal-bg'; bg.id = 'pnota';
+  bg.onclick = e => { if (e.target === bg) bg.remove(); };
+  bg.innerHTML = `<div class="modal" style="max-width:440px" role="dialog" aria-label="Qué es">
+    <h3>¿Qué es?</h3><div class="muted">${esc(c.comercio || 'Pago sin nombre')} · ${fechaCorta(c.fecha)} · ${$(c.monto)}</div>
+    <textarea id="pnotaTxt" rows="3" placeholder="Ej: zapatillas para Ari, regalo de cumpleaños" style="width:100%;margin-top:12px;font:inherit;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);color:var(--text)"
+      onkeydown="if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();guardarNotaPago('${esc(id)}')}">${esc(c.nota)}</textarea>
+    <p class="muted" style="font-size:12.5px;margin:6px 0 0">Cuando subas el resumen, la nota pasa sola a ese gasto${c.cuotas > 1 ? ' y a sus próximas cuotas' : ''}.</p>
+    <div class="toolbar" style="margin-top:12px">${c.nota ? `<button class="danger" onclick="guardarNotaPago('${esc(id)}',true)">Borrar nota</button>` : ''}<span class="sp"></span>
+      <button onclick="document.getElementById('pnota').remove()">Cancelar</button><button class="primary" onclick="guardarNotaPago('${esc(id)}')">Guardar</button></div></div>`;
+  document.body.appendChild(bg);
+  const t = document.getElementById('pnotaTxt'); t.focus(); t.setSelectionRange(t.value.length, t.value.length);
+}
+function guardarNotaPago(id, borrar) {
+  const txt = borrar ? '' : document.getElementById('pnotaTxt').value.trim().slice(0, 300);
+  document.getElementById('pnota')?.remove();
+  ajustarPago(id, { nota: txt || undefined });
+  toast(txt ? '📝 Nota guardada: pasa sola al resumen' : 'Nota borrada');
+}
 function quienPago(id, v) {
   const mitad = v.startsWith('m|') && v.slice(2);
   ajustarPago(id, { asig: mitad ? { partes: [{ de: state.principal, frac: .5 }, { de: mitad, frac: .5 }] } : v });
@@ -981,7 +1005,7 @@ function filaPago(c) {
   const quien = `<select class="who" aria-label="De quién es" onchange="quienPago('${id}',this.value)">${personasOrden().map(p => `<option value="${p.id}" ${!mitad && c.asig === p.id ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}
     ${otros.map(p => `<option value="m|${p.id}" ${mitad === p.id ? 'selected' : ''}>Mitad con ${esc(p.nombre)}</option>`).join('')}</select>`;
   const cat = `<select class="cat ${c.cat ? '' : 'sincat'}" aria-label="Categoría" onchange="catPago('${id}',this.value)">${opcionesCat(c.cat)}</select>`;
-  const op = (v, t) => `<option value="${v}">${t}</option>`;
+  const op = (v, t) => `<option value="${v}">${t}</option>`, editable = ['pendiente', 'cuenta', 'revisar'].includes(c.sit) && c.por !== 'titular';
   let acc = '', extra = '';
   if (c.por === 'titular') {
     extra = `<div class="mmeta bad">El aviso no dice de quién es la tarjeta.${c.ult4 ? ' Te lo pregunto una vez por tarjeta.' : ''}</div>`;
@@ -1001,7 +1025,8 @@ function filaPago(c) {
   const monto = c.moneda === 'USD' ? `U$S ${fmt.format(c.monto)}` : $(c.monto);
   return `<div class="mov"><div class="mtop"><span class="mdesc">${esc(c.comercio || 'Pago sin nombre')}</span><b class="mamt">${monto}</b></div>
     <div class="mmeta">${[fechaCorta(c.fecha), [c.fuente, ...(c.fuentes || [])].map(f => esc(FUENTES[f] || f)).join(' + '), con, c.ult4 ? 'terminada en ' + esc(c.ult4) : '', c.cuotas > 1 ? `${c.cuotas} cuotas de ${$(c.montoCuota)}` : ''].filter(Boolean).join(' · ')}</div>${extra}
-    <div class="msel">${['pendiente', 'cuenta', 'revisar'].includes(c.sit) && c.por !== 'titular' ? quien + cat : ''}${acc}</div></div>`;
+    ${c.nota ? `<div class="nota" role="button" tabindex="0" title="Editar la nota" onclick="abrirNotaPago('${id}')">📝 ${esc(c.nota)}</div>` : ''}
+    <div class="msel">${editable ? quien + cat : ''}${editable && !c.nota ? `<button class="small ghost lnotabtn" title="Anotar qué es" aria-label="Anotar qué es" onclick="abrirNotaPago('${id}')">${ic('note')}</button>` : ''}${acc}</div></div>`;
 }
 // Account payments of some months, with each month's tolls folded in one line
 function listaCuenta(xs) {
