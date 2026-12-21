@@ -699,7 +699,8 @@ function pagosDetectados() {
     d.fila = a.fila !== undefined ? a.fila : reglaFila || '';
     if (d.fila && !(state.presu && state.presu.filas.some(f => f.id === d.fila && !f.auto))) d.fila = '';
     d.asig = a.asig !== undefined ? a.asig : state.principal;
-    d.cat = a.cat !== undefined ? a.cat : categoriaAuto({ desc: p.comercio || '', tarjeta: '', cuota: '' });
+    const filaCat = d.fila ? (state.presu.filas.find(f => f.id === d.fila) || {}).cat || '' : '';
+    d.cat = a.cat !== undefined ? a.cat : (state.catDest || {})[claveDest(p)] || filaCat || (p.tipo === 'transferencia' ? '' : categoriaAuto({ desc: p.comercio || '', tarjeta: '', cuota: '' }));
     if (state.peajes && a.peaje !== false && pareceaPeaje(d)) {
       d.peaje = true; d.comercio = 'Peaje';
       if (a.cat === undefined && state.categorias.includes(CAT_PEAJE)) d.cat = CAT_PEAJE;
@@ -876,7 +877,7 @@ function gastoCuenta(k, pid = state.principal, clas = clasificarPagos(), sit = '
 // The same for the row in Ingresos y gastos, asked once per cell: classify only when something changed.
 let cuentaMemo = {};
 function clasMemo() {
-  if (cuentaMemo.s !== state || cuentaMemo.b !== buzon || cuentaMemo.a !== state.actualizado) cuentaMemo = { s: state, b: buzon, a: state.actualizado, clas: clasificarPagos() };
+  if (cuentaMemo.s !== state || cuentaMemo.b !== buzon || cuentaMemo.a !== state.actualizado || cuentaMemo.v !== versionDatos) cuentaMemo = { s: state, b: buzon, a: state.actualizado, v: versionDatos, clas: clasificarPagos() };
   return cuentaMemo.clas;
 }
 function cuentaPresu(k, sit = 'cuenta') {
@@ -913,9 +914,9 @@ function estimadoTarjeta(k, t) {
   if (!ORDEN_TARJ.includes(t) || (state.meses[k] && state.meses[k].resumenes[t])) return null;
   const k0 = ultimoResumen(t);
   if (!k0 || k <= k0) return null;
-  if (estMemo.s !== state || estMemo.b !== buzon || estMemo.a !== state.actualizado) {
+  if (estMemo.s !== state || estMemo.b !== buzon || estMemo.a !== state.actualizado || estMemo.v !== versionDatos) {
     const clas = clasificarPagos();
-    estMemo = { s: state, b: buzon, a: state.actualizado, clas, hasta: clas.filter(c => c.sit === 'pendiente').map(c => sumarMes(c.mes, c.cuotas - 1)).reduce((a, b) => a > b ? a : b, sumarMes(mesHoy(), 1)), por: {} };
+    estMemo = { s: state, b: buzon, a: state.actualizado, v: versionDatos, clas, hasta: clas.filter(c => c.sit === 'pendiente').map(c => sumarMes(c.mes, c.cuotas - 1)).reduce((a, b) => a > b ? a : b, sumarMes(mesHoy(), 1)), por: {} };
   }
   if (k > estMemo.hasta) return null;
   if (!(k in estMemo.por)) estMemo.por[k] = proyeccion(k, state.principal, estMemo.clas).tarjetas;
@@ -948,7 +949,7 @@ async function leerBuzon(forzar) {
 }
 // Redraw only where payments are shown, and never under somebody who is typing or in a dialog.
 function repintarPagos() {
-  if (!['prox', 'presu'].includes(ui.tab) || document.querySelector('.modal-bg')) return;
+  if (!['prox', 'presu', 'hoy', 'resumen'].includes(ui.tab) || document.querySelector('.modal-bg')) return;
   const a = document.activeElement;
   if (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) return;
   render();
@@ -1046,8 +1047,9 @@ function quienPago(id, v) {
 }
 function catPago(id, cat) {
   if (cat === '_nueva') { cat = pedirCategoria(); if (cat === null) { render(); return; } }
-  const p = buzon.pagos.find(x => x.id === id), c = p && comercio(p.comercio || '');
-  if (c && cat && !GENERICOS.includes(c)) state.catComercio[c] = cat;
+  const p = buzon.pagos.find(x => x.id === id), c = p && comercio(p.comercio || ''), k = p && claveDest(p);
+  if (k) { state.catDest = state.catDest || {}; if (cat) state.catDest[k] = cat; else delete state.catDest[k]; }   // same shop or same person next time
+  if (p && p.tipo !== 'transferencia' && c && cat && !GENERICOS.includes(c)) state.catComercio[c] = cat;
   ajustarPago(id, { cat });
 }
 function recuperarPago(id) {
@@ -1132,7 +1134,7 @@ function renderProx() {
   const clas = clasificarPagos(), de = s => clas.filter(c => c.sit === s);
   const ults = ORDEN_TARJ.map(ultimoResumen).filter(Boolean).sort(), base = ults.length ? sumarMes(ults[0], 1) : sumarMes(mesHoy(), 1);
   const k = ui.proxMes || base, p = proyeccion(k, state.principal, clas);
-  const revisar = de('revisar'), pend = de('pendiente'), cta = de('cuenta'), uni = de('unido'), hoyK = mesHoy();
+  const revisar = de('revisar'), pend = de('pendiente'), uni = de('unido');
   const lineas = xs => xs.slice().sort((a, b) => b.monto - a.monto).map(x => { const t = x.id ? 'label' : 'div'; return `<${t} class="lrow ${x.fuera ? 'proxfuera' : ''} ${x.abrir ? 'lclick' : ''}" ${x.abrir ? `role="button" tabindex="0" title="Tocá para poner qué es, de quién y la categoría" onclick="${x.abrir}" onkeydown="if(event.key==='Enter')this.click()"` : ''}><span>${x.id ? `<input type="checkbox" ${x.fuera ? '' : 'checked'} onchange="proyFijo('${x.id}',this.checked)"> ` : ''}${esc(x.desc)} <span class="muted">· ${esc(x.nota)}</span></span><b>${$0(x.monto)}</b></${t}>`; }).join('');
   const suma = xs => xs.reduce((a, x) => a + (x.fuera ? 0 : x.monto), 0);
   const grupo = (tit, xs) => xs.length ? `<details class="proxg" ${(ui.proxAb || {})[tit] ? 'open' : ''} ontoggle="(ui.proxAb=ui.proxAb||{})[this.dataset.t]=this.open" data-t="${tit}"><summary><span>${tit} <span class="muted">(${xs.length})</span></span><b>${$0(suma(xs))}</b></summary>${lineas(xs)}</details>` : '';
@@ -1141,7 +1143,6 @@ function renderProx() {
       <div class="stat me"><div class="lbl">Vas a pagar en ${mesNombre(k).split(' ')[0].toLowerCase()}</div><div class="val">${$0(p.total)}</div><div class="hint">${p.tarjetas.some(x => !x.real) ? 'por ahora, con lo que se sabe hoy' : 'con los resúmenes ya cargados'}</div></div>
       <div class="stat"><div class="lbl">Tarjetas (tu parte)</div><div class="val">${$0(p.totTarj)}</div></div>
       <div class="stat"><div class="lbl">Gastos fijos</div><div class="val">${$0(p.totFijos)}</div></div>
-      <div class="stat"><div class="lbl">Ya salió de tu cuenta en ${mesNombre(hoyK).split(' ')[0].toLowerCase()}</div><div class="val">${$0(de('cuenta').concat(de('transferencia')).filter(c => c.mes === hoyK).reduce((a, c) => a + pesosDet(c, c.monto) * fracDet(c, state.principal), 0))}</div><div class="hint">QR, débito y transferencias · no se suma a lo que vas a pagar</div></div>
     </div>`;
   if (revisar.length) h += `<div class="card"><h2>Para revisar <span class="sub">${revisar.length} pago${revisar.length === 1 ? '' : 's'} que todavía no ${revisar.length === 1 ? 'se cuenta' : 'se cuentan'}</span></h2>${revisar.map(filaPago).join('')}</div>`;
   h += `<div class="card"><h2>Tarjetas en ${mesNombre(k)} <span class="sub">solo tu parte · sin impuestos ni percepciones, que se saben recién con el resumen</span></h2>
@@ -1151,6 +1152,23 @@ function renderProx() {
   <div class="card"><h2>Gastos fijos <span class="sub">de Ingresos y gastos · destildá lo que no va</span></h2>
     ${p.fijos.length ? p.fijos.map(f => `<label class="lrow ${f.fuera ? 'proxfuera' : ''}"><span><input type="checkbox" ${f.fuera ? '' : 'checked'} onchange="proyFijo('${f.id}',this.checked)"> ${esc(f.nombre)} <span class="muted">· ${f.cargado ? 'cargado' : 'como en ' + mesNombre(mesAntes(k)).split(' ')[0].toLowerCase()}</span>${f.enTarjeta && !f.fuera ? '<br><span class="bad" style="font-size:12.5px">¿Ya está en la tarjeta? Hay algo de la misma categoría y casi el mismo monto.</span>' : ''}</span><b>${$0(f.monto)}</b></label>`).join('') : '<p class="muted">Aparecen acá las filas con monto en los últimos dos meses, o las que ya cargaste para este mes.</p>'}</div>`;
   if (pend.length) h += `<div class="card"><h2>Compras con tarjeta que esperan el resumen <span class="sub">cuando subas el PDF se enganchan solas</span></h2>${pend.map(filaPago).join('')}</div>`;
+  const plegado = (tit, xs) => xs.length ? `<details class="card"><summary>${tit} (${xs.length})</summary>${xs.map(filaPago).join('')}</details>` : '';
+  h += plegado('Ya están en un resumen, no se cuentan de nuevo', uni) +
+    plegado('Pagados con otra tarjeta', de('otra')) + plegado('De meses sin resumen cargado: no se cuentan', de('viejo'));
+  if (!buzon.actualizado) h += `<p class="muted" style="font-size:13px">Para que las compras nuevas se sumen solas, conectá la detección en <a href="#" onclick="irA('hoy');return false">Este mes</a>.</p>`;
+  return h;
+}
+// Este mes: what already left the account (QR, debit, transfers), outside any card statement.
+function renderEsteMes() {
+  const clas = clasificarPagos(), de = s => clas.filter(c => c.sit === s), cta = de('cuenta'), hoyK = mesHoy();
+  const mio = xs => xs.filter(c => c.mes === hoyK).reduce((a, c) => a + pesosDet(c, c.monto) * fracDet(c, state.principal), 0);
+  const mesN = mesNombre(hoyK).split(' ')[0].toLowerCase();
+  let h = `<div class="hero">
+      <div class="stat me"><div class="lbl">Ya salió de tu cuenta en ${mesN}</div><div class="val">${$0(mio(cta) + mio(de('transferencia')))}</div><div class="hint">tu parte · no se suma a la tarjeta</div></div>
+      <div class="stat"><div class="lbl">QR, débito y dinero en cuenta</div><div class="val">${$0(mio(cta))}</div></div>
+      <div class="stat"><div class="lbl">Transferencias</div><div class="val">${$0(mio(de('transferencia')))}</div></div>
+    </div>`;
+  if (!cta.length && !de('transferencia').length) h += `<div class="card"><p class="muted" style="margin:0">Todavía no hay pagos de este mes. Cuando pagues con QR, débito o transferencia, aparecen acá solos.</p></div>`;
   const casilla = (cual, txt) => `<label class="proxsw"><input type="checkbox" ${state.presu.filas.some(f => f.auto === cual) ? 'checked' : ''} onchange="sumarCuentaPresu(this.checked,'${cual}')"> ${txt}</label>`;
   const ayudaFila = '<p class="muted" style="font-size:13px;margin:0 0 6px">Con <b>Va en</b> lo mandás a una fila tuya, como Verdulería: se suma ahí solo y la próxima vez que le pagues a ese mismo destino ya va directo. Si en esa fila escribís un monto a mano, se usa el tuyo.</p>';
   if (cta.length) {
@@ -1172,14 +1190,26 @@ function renderProx() {
       ${antes.length ? `<details class="proxg"><summary><span>Meses anteriores <span class="muted">(${antes.length})</span></span></summary>${antes.map(filaPago).join('')}</details>` : ''}</div>`;
   }
   const plegado = (tit, xs) => xs.length ? `<details class="card"><summary>${tit} (${xs.length})</summary>${xs.map(filaPago).join('')}</details>` : '';
-  h += plegado('Ya están en un resumen, no se cuentan de nuevo', uni) +
-    plegado('Pagados con otra tarjeta', de('otra')) + plegado('De meses sin resumen cargado: no se cuentan', de('viejo')) + plegado('Devueltos', de('devuelto')) + plegado('Descartados', de('no'));
+  h += plegado('Devueltos', de('devuelto')) + plegado('Descartados', de('no'));
   const act = buzon.actualizado ? new Date(buzon.actualizado).toLocaleString('es-AR', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
   h += `<div class="card"><h2>Detección automática</h2>
     <p class="muted" style="margin:0 0 10px">${act ? `Última lectura: ${act} · ${buzon.pagos.length} pagos guardados.` : 'Todavía no está conectada. Mientras tanto, la cuenta de arriba usa tus cuotas y gastos fijos.'}</p>
     ${buzon.errores.map(e => `<p class="bad" style="margin:0 0 10px">${esc(e)}</p>`).join('')}
     <button class="${act ? '' : 'primary'}" onclick="abrirConexion()">${act ? 'Ver la conexión' : 'Conectar Mercado Pago y mails'}</button></div>`;
   return h;
+}
+
+// Main screen: every detected payment still without a category (or waiting for an answer), to sort out right there.
+function bandejaPagos() {
+  if (!buzon.pagos.length) return '';
+  const xs = clasificarPagos().filter(c => c.sit === 'revisar' || (['pendiente', 'cuenta', 'transferencia'].includes(c.sit) && !c.cat && !c.peaje))
+    .sort((a, b) => b.fecha.localeCompare(a.fecha));
+  if (!xs.length) return '';
+  const max = ui.bandejaTodo ? xs.length : 5;
+  return `<div class="card bandeja"><h2>Para ordenar <span class="sub">${xs.length} gasto${xs.length === 1 ? '' : 's'} sin categoría · elegila y se acomoda solo</span></h2>
+    ${xs.slice(0, max).map(filaPago).join('')}
+    ${xs.length > max ? `<button class="small ghost" onclick="ui.bandejaTodo=true;render()">Ver los ${xs.length - max} que faltan</button>` : ''}
+    <p class="muted" style="font-size:12.5px;margin:8px 0 0">La próxima vez que pagues en el mismo lugar o le transfieras a la misma persona, la categoría ya viene puesta.</p></div>`;
 }
 function abrirConexion() {
   document.getElementById('conpag')?.remove();
@@ -1474,8 +1504,10 @@ function load() {
 }
 let state = load();
 let ui = { tab: 'resumen', mes: null, filtroPersona: '', filtroTarjeta: '', buscar: '' };
-const SECCIONES_APP = [['resumen', 'Resumen', 'home'], ['mov', 'Movimientos', 'list'], ['prox', 'Próximo mes', 'clock', 'Próximo'], ['stats', 'Estadísticas', 'chart'], ['presu', 'Ingresos y gastos', 'wallet', 'Ingresos'], ['viajes', 'Viajes', 'plane']];
+const SECCIONES_APP = [['resumen', 'Resumen', 'home'], ['mov', 'Movimientos', 'list', 'Movim.'], ['hoy', 'Este mes', 'today'], ['prox', 'Próximo mes', 'clock', 'Próximo'], ['stats', 'Estadísticas', 'chart', 'Estad.'], ['presu', 'Ingresos y gastos', 'wallet', 'Ingresos'], ['viajes', 'Viajes', 'plane']];
+let versionDatos = 0;   // goes up on every change: cached sums are recomputed
 function save() {
+  versionDatos++;
   state.actualizado = new Date().toISOString();
   try { localStorage.setItem(STORE, JSON.stringify(state)); }
   catch (e) { toast('⚠ No pude guardar en el navegador: ' + e.message); }
@@ -1881,6 +1913,7 @@ function bannerDrive() {
 
 // ===== ICONS AND SHELL =====
 const ICONOS = {
+  today: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><circle cx="12" cy="15" r="1.6"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
   card: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 10h18M7 15h3"/>',
   home: '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
@@ -2467,10 +2500,10 @@ function render() {
     <button aria-label="Mes siguiente" ${i >= meses.length - 1 ? 'disabled' : ''} onclick="cambiarMes('${meses[i + 1]}')">${ic('right')}</button>`;
   const main = document.getElementById('main');
   const foco = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.focus : null;
-  const [titulo, sub] = ui.tab === 'prox' ? ['Próximo mes', 'Lo que ya sabés que vas a pagar'] : ui.tab === 'viajes' ? ['Viajes', 'Lo que gastás en cada viaje, aparte del resto'] : ui.tab === 'stats' ? ['Estadísticas', 'Cómo evolucionan tus gastos'] : ui.tab === 'presu' ? ['Ingresos y gastos', 'Lo que entra, lo que sale y lo que te queda']
+  const [titulo, sub] = ui.tab === 'hoy' ? ['Este mes', 'Lo que ya pagaste con QR, débito o transferencia'] : ui.tab === 'prox' ? ['Próximo mes', 'Lo que vas a pagar con las tarjetas el mes que viene'] : ui.tab === 'viajes' ? ['Viajes', 'Lo que gastás en cada viaje, aparte del resto'] : ui.tab === 'stats' ? ['Estadísticas', 'Cómo evolucionan tus gastos'] : ui.tab === 'presu' ? ['Ingresos y gastos', 'Lo que entra, lo que sale y lo que te queda']
     : [ui.tab === 'mov' ? 'Movimientos' : 'Resumen', ui.mes ? mesNombre(ui.mes) : ''];
   main.innerHTML = bannerArchivo() + `<div class="pagehead"><h1>${titulo}</h1>${sub ? `<p>${sub}</p>` : ''}</div>` +
-    (ui.tab === 'resumen' ? renderResumen() : ui.tab === 'prox' ? renderProx() : ui.tab === 'viajes' ? renderViajes() : ui.tab === 'stats' ? renderStats() : ui.tab === 'presu' ? renderPresu() : renderMes(ui.mes));
+    (ui.tab === 'resumen' ? renderResumen() : ui.tab === 'hoy' ? renderEsteMes() : ui.tab === 'prox' ? renderProx() : ui.tab === 'viajes' ? renderViajes() : ui.tab === 'stats' ? renderStats() : ui.tab === 'presu' ? renderPresu() : renderMes(ui.mes));
   if (ui.tab === 'stats') dibujarStats();
   if (ui.tab === 'presu') dibujarPresu();
   if (ui.tab === 'viajes') dibujarViajes();
@@ -2520,7 +2553,7 @@ function venceTexto(f) {
 }
 function renderResumen() {
   const meses = mesesOrden();
-  if (!meses.length) return estadoVacio('Todavía no subiste ningún resumen', 'Subí el PDF de la Visa o la Mastercard y te armo los gastos del mes separados por persona.');
+  if (!meses.length) return bandejaPagos() + estadoVacio('Todavía no subiste ningún resumen', 'Subí el PDF de la Visa o la Mastercard y te armo los gastos del mes separados por persona.');
   const pers = personasOrden();
   const tot = {}; meses.forEach(k => tot[k] = totalesMes(state.meses[k]));
   const suma = o => Object.values(o).reduce((a, b) => a + b, 0);
@@ -2536,7 +2569,7 @@ function renderResumen() {
   const cuotasTodos = Object.values(cuotas).reduce((a, o) => a + suma(o), 0);
   const celu = esCelu();
 
-  let h = `<div class="hero">
+  let h = bandejaPagos() + `<div class="hero">
     <div class="stat me"><div class="lbl">Mis gastos</div><div class="val">${$0(mio)}</div><div class="hint">${prev ? deltaMes(mio, tot[prev][yo] || 0, mesCorto(prev)) : ''}</div>${spark(meses.map(m => tot[m][yo] || 0))}</div>
     <div class="stat"><div class="lbl">Total de tarjetas</div><div class="val">${$0(total)}</div><div class="hint">${prev ? deltaMes(total, suma(tot[prev]), mesCorto(prev)) : Object.keys(mes.resumenes).join(' + ')}</div>${spark(meses.map(m => suma(tot[m])), 'var(--s1)')}</div>
     <div class="stat"><div class="lbl">Me tienen que pagar</div><div class="val">${$0(pendiente)}</div><div class="hint">${pendiente > 0.5 ? `Ya cobré ${$0(aCobrar - pendiente)} de ${$0(aCobrar)}` : 'Todo cobrado'}</div>${aCobrar > 0 ? `<div class="bar ${pendiente <= 0.5 ? 'lleno' : ''}"><i style="width:${Math.min(100, (aCobrar - pendiente) / aCobrar * 100).toFixed(1)}%"></i></div>` : ''}</div>
@@ -3403,7 +3436,7 @@ function cajaCopias(ks) {
     ${items.map(({ k, f, de }) => `<div class="copiarow"><span><b>${esc(f.nombre)}</b> <span class="muted">· ${mesNombre(k)} · igual que ${mesNombre(de)}</span></span><span class="sp"></span><b>${$0(valorManual(k, f.id))}</b>
       <button class="small" onclick="confirmarCopia('${k}','${f.id}',true)">✓ Va</button><button class="small danger" onclick="confirmarCopia('${k}','${f.id}',false)">✕ No va</button></div>`).join('')}</div>`;
 }
-const TIT_DETECTADO = 'Pagos detectados que mandaste a esta fila (Próximo mes): ';
+const TIT_DETECTADO = 'Pagos detectados que mandaste a esta fila (Este mes): ';
 const TIT_ESTIMADO = 'Estimado hasta que subas el resumen (cuotas, compras detectadas y lo de todos los meses; sin impuestos): ';
 function valorManual(k, id) { const v = (state.presu.valores[k] || {})[id]; return v === undefined || v === null ? null : v; }
 // real: leave out the estimates of cards whose statement is not loaded yet (for the Excel file)
@@ -3611,7 +3644,7 @@ function renderPresu() {
       if (dorm && !verDorm) continue;
       const vals = ks.map(k => valorPresu(k, f));
       h += `<tr class="${dorm ? 'dormida' : ''}"><td class="concepto"><div class="fila">
-          <input type="text" class="nom" value="${esc(f.nombre)}" onchange="renombrarFila('${f.id}',this.value)" title="${f.auto === 'Cuenta' || f.auto === 'Transf' ? 'Se completa sola con los pagos detectados (Próximo mes)' : f.auto ? 'Se completa sola con tu parte de la ' + f.auto : 'Renombrar'}">
+          <input type="text" class="nom" value="${esc(f.nombre)}" onchange="renombrarFila('${f.id}',this.value)" title="${f.auto === 'Cuenta' || f.auto === 'Transf' ? 'Se completa sola con los pagos detectados (Este mes)' : f.auto ? 'Se completa sola con tu parte de la ' + f.auto : 'Renombrar'}">
           <button class="small ghost" title="Subir" onclick="moverFila('${f.id}',-1)">↑</button><button class="small ghost" title="Bajar" onclick="moverFila('${f.id}',1)">↓</button>
           ${f.auto ? '<span class="tag mem" title="Automático desde los resúmenes">auto</span>' : `<button class="small ghost danger" title="Borrar fila" onclick="borrarFila('${f.id}')">✕</button>`}
         </div>${selectCatFila(f)}</td>` +
