@@ -328,6 +328,7 @@ td.c input, .vpend input { width: 18px; height: 18px; accent-color: var(--warn);
 .vcatsuma b.vcatusd { color: var(--text); font-weight: 600; }
 .vcatsuma .vcatnom { font-weight: 600; }
 .mov.tot { border-bottom: 0; font-weight: 650; }
+.proxsuma { background: var(--surface-2); border-radius: 12px; padding: 6px 14px 8px; margin-bottom: 10px; } .proxsuma p { font-size: 13px; margin: 2px 0 4px; } .proxsuma .ltot { font-size: 17px; }
 .proxt { padding: 4px 0 8px; } .lrow > b, .proxg summary b { white-space: nowrap; } .proxt > .lrow { border-bottom: 0; font-size: 16px; }
 .proxg { margin-left: 12px; } .proxg summary, details.card > summary { cursor: pointer; }
 .proxg > summary { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; font-variant-numeric: tabular-nums; border-bottom: 1px solid var(--border); }
@@ -1139,6 +1140,18 @@ function listaCuenta(xs) {
   }
   return out.join('');
 }
+// What the waiting purchases add to month k (only the installment that falls in it) on top of what was already coming.
+function sumaPendientes(k, p, clas) {
+  const est = pr => pr.tarjetas.filter(x => !x.real), s = (pr, g) => est(pr).reduce((a, x) => a + x[g].reduce((b, y) => b + (y.fuera ? 0 : y.monto), 0), 0);
+  if (!est(p).length) return '';
+  const mes = mesNombre(k).split(' ')[0].toLowerCase(), nuevas = s(p, 'nuevos'), cuotas = s(p, 'cuotas'), rep = s(p, 'repetidos');
+  const fila = (t, v, c = '') => `<div class="lrow ${c}"><span>${t}</span><b>${$0(v)}</b></div>`;
+  const otros = personasOrden().filter(x => x.id !== state.principal).map(x => [x, s(proyeccion(k, x.id, clas), 'nuevos')]).filter(x => x[1] > 0.5);
+  return `<div class="proxsuma">${fila(`Compras nuevas <span class="muted">· de las que van en cuotas, solo la de ${mes}</span>`, nuevas)}
+    ${cuotas ? fila('Cuotas que ya venían', cuotas) : ''}${rep ? fila('Lo de todos los meses', rep) : ''}
+    ${fila(`Total en ${mes} <span class="muted">· tu parte</span>`, nuevas + cuotas + rep, 'ltot')}
+    ${otros.length ? `<p class="muted">Aparte, compras nuevas de otros: ${otros.map(([x, v]) => `${esc(x.nombre)} ${$0(v)}`).join(' · ')}</p>` : ''}</div>`;
+}
 function renderProx() {
   const clas = clasificarPagos(), de = s => clas.filter(c => c.sit === s);
   const ults = ORDEN_TARJ.map(ultimoResumen).filter(Boolean).sort(), base = ults.length ? sumarMes(ults[0], 1) : sumarMes(mesHoy(), 1);
@@ -1160,7 +1173,7 @@ function renderProx() {
     ${ORDEN_TARJ.map(t => { const c = proximoCierre(t); return c ? `<div class="lrow"><label for="cie${t}">Próximo cierre ${t} <span class="muted">· ${c.de === 'resumen' ? 'según tu resumen' : c.de === 'usuario' ? 'lo pusiste vos' : 'estimado: corregilo si sabés la fecha'}</span></label><input type="date" id="cie${t}" value="${c.fecha}" onchange="fijarCierre('${t}',this.value)"></div>` : ''; }).join('')}</div>
   <div class="card"><h2>Gastos fijos <span class="sub">de Ingresos y gastos · destildá lo que no va</span></h2>
     ${p.fijos.length ? p.fijos.map(f => `<label class="lrow ${f.fuera ? 'proxfuera' : ''}"><span><input type="checkbox" ${f.fuera ? '' : 'checked'} onchange="proyFijo('${f.id}',this.checked)"> ${esc(f.nombre)} <span class="muted">· ${f.cargado ? 'cargado' : 'como en ' + mesNombre(mesAntes(k)).split(' ')[0].toLowerCase()}</span>${f.enTarjeta && !f.fuera ? '<br><span class="bad" style="font-size:12.5px">¿Ya está en la tarjeta? Hay algo de la misma categoría y casi el mismo monto.</span>' : ''}</span><b>${$0(f.monto)}</b></label>`).join('') : '<p class="muted">Aparecen acá las filas con monto en los últimos dos meses, o las que ya cargaste para este mes.</p>'}</div>`;
-  if (pend.length) h += `<div class="card"><h2>Compras con tarjeta que esperan el resumen <span class="sub">cuando subas el PDF se enganchan solas</span></h2>${pend.map(filaPago).join('')}</div>`;
+  if (pend.length) h += `<div class="card"><h2>Compras con tarjeta que esperan el resumen <span class="sub">cuando subas el PDF se enganchan solas</span></h2>${sumaPendientes(k, p, clas)}${pend.map(filaPago).join('')}</div>`;
   const plegado = (tit, xs) => xs.length ? `<details class="card"><summary>${tit} (${xs.length})</summary>${xs.map(filaPago).join('')}</details>` : '';
   h += plegado('Ya están en un resumen, no se cuentan de nuevo', uni) +
     plegado('Pagados con otra tarjeta', de('otra')) + plegado('De meses sin resumen cargado: no se cuentan', de('viejo'));
