@@ -1176,9 +1176,8 @@ function renderProx() {
   if (ui.proxPers && !porP.some(x => x.p.id === ui.proxPers)) ui.proxPers = '';
   const estimado = p.tarjetas.some(x => !x.real), reales = p.tarjetas.filter(x => x.real).map(x => x.t);
   let h = navMes(k, 'proxMes') + `<div class="hero h3">
-    ${cuadro(`Vas a pagar en ${mesN}`, p.total, estimado ? 'por ahora, con lo que se sabe hoy' : 'con los resúmenes ya cargados', true)}
-    ${cuadro('Tarjetas, tu parte', p.totTarj, estimado ? 'sin impuestos, que vienen en el resumen' : 'según el resumen')}
-    ${cuadro('Gastos fijos', p.totFijos, `<a href="#fijosProx" onclick="abrirFijos();return false">ver y destildar</a>`)}</div>`;
+    ${cuadro(`Vas a pagar de tarjetas en ${mesN}`, p.totTarj, estimado ? 'tu parte, por ahora · sin impuestos' : 'tu parte, según el resumen', true)}
+    ${p.tarjetas.map(x => { const c = !x.real && proximoCierre(x.t), otro = c && mesesEntre(ultimoResumen(x.t), k) === 1; return cuadro(`<span class="tag ${x.t.toLowerCase()}">${x.t}</span>`, x.total, x.real ? 'resumen cargado' : otro ? `estimado · ${c.fecha < hoyISO() ? 'cerró' : 'cierra'} ${c.de === 'estimado' ? 'cerca del' : 'el'} ${fechaCorta(c.fecha).slice(0, 5)}` : 'estimado'); }).join('')}</div>`;
   if (porP.some(x => x.pr.totTarj > 0.5)) h += cuadrosPersona(porP.map(x => ({ p: x.p, total: x.pr.totTarj, filas: x.pr.tarjetas.filter(t => t.total > 0.5).map(t => [`<span class="tag ${t.t.toLowerCase()}">${t.t}</span>`, t.total]) })), 'proxPers');
   if (revisar.length) h += `<div class="card"><h2>Para revisar <span class="sub">${revisar.length} pago${revisar.length === 1 ? '' : 's'} que todavía no ${revisar.length === 1 ? 'se cuenta' : 'se cuentan'}</span></h2>${revisar.map(filaPago).join('')}</div>`;
 
@@ -1199,18 +1198,11 @@ function renderProx() {
   else if (!reales.length) h += '<div class="card"><p class="muted" style="margin:0">Todavía no hay cuotas ni compras para este mes.</p></div>';
   if (reales.length && state.meses[k]) h += `<div class="card"><p style="margin:0">El resumen de ${reales.join(' y ')} ya está cargado. <a href="#" onclick="ui.mes='${k}';irA('mov');return false">Ver los gastos en Movimientos</a></p></div>`;
 
-  const dudas = p.fijos.filter(f => f.enTarjeta && !f.fuera).length;
-  h += `<div id="fijosProx">${plegable('fijos', `Gastos fijos <span class="muted">· ${$0(p.totFijos)}${dudas ? ` · <span class="bad">${dudas} quizás repetido${dudas === 1 ? '' : 's'} en la tarjeta</span>` : ''}</span>`, `<p class="muted" style="font-size:13px">Salen de Ingresos y gastos. Destildá lo que no va en ${mesN}.</p>
-    ${p.fijos.length ? p.fijos.map(f => `<label class="reng ${f.fuera ? 'proxfuera' : ''}"><input type="checkbox" ${f.fuera ? '' : 'checked'} onchange="proyFijo('${f.id}',this.checked)"><span class="rtxt"><span class="rnom">${esc(f.nombre)}</span><span class="mmeta">${f.cargado ? 'cargado' : 'como en ' + mesNombre(mesAntes(k)).split(' ')[0].toLowerCase()}</span>${f.enTarjeta && !f.fuera ? '<span class="mmeta bad">¿Ya está en la tarjeta? Hay algo de la misma categoría y casi el mismo monto.</span>' : ''}</span><b>${$0(f.monto)}</b></label>`).join('') : '<p class="muted">Aparecen acá las filas con monto en los últimos dos meses, o las que ya cargaste para este mes.</p>'}`)}</div>`;
   const sub = (tit, xs) => xs.length ? plegable('s-' + tit, `${tit} <span class="muted">(${xs.length})</span>`, xs.map(filaPago).join(''), 'subpleg') : '';
   h += plegable('masProx', 'Más opciones <span class="muted">· fechas de cierre y pagos que no se cuentan acá</span>', ORDEN_TARJ.map(t => { const c = proximoCierre(t); return c ? `<div class="lrow"><label for="cie${t}">Próximo cierre ${t} <span class="muted">· ${c.de === 'resumen' ? 'según tu resumen' : c.de === 'usuario' ? 'lo pusiste vos' : 'estimado: corregilo si sabés la fecha'}</span></label><input type="date" id="cie${t}" value="${c.fecha}" onchange="fijarCierre('${t}',this.value)"></div>` : ''; }).join('')
     + sub('Ya están en un resumen', de('unido')) + sub('Pagados con otra tarjeta', de('otra')) + sub('De meses sin resumen cargado', de('viejo')));
   if (!buzon.actualizado) h += `<p class="muted" style="font-size:13px">Para que las compras nuevas se sumen solas, conectá la detección en <a href="#" onclick="irA('hoy');return false">Este mes</a>.</p>`;
   return h;
-}
-function abrirFijos() {
-  ui.proxAb = { ...(ui.proxAb || {}), fijos: true }; render();
-  document.getElementById('fijosProx')?.scrollIntoView({ block: 'center' });
 }
 // Este mes: what already left the account (QR, debit, transfers), outside any card statement.
 function renderEsteMes() {
