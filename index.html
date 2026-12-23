@@ -685,6 +685,10 @@ function cicloDe(t, iso) {
 // account payments are tolls; a big one stays apart, so that nothing important hides in the group.
 const CAT_PEAJE = 'Autopistas y transporte', TOPE_PEAJE = 15000;
 const pareceaPeaje = d => d.fuente === 'mp' && d.medio === 'cuenta' && d.moneda === 'ARS' && d.tipo !== 'transferencia' && !String(d.comercio || '').trim() && d.bruto <= TOPE_PEAJE;
+// Mercado Pago gives the alias of the account, often with a long number at the end: PEREZANA20220423222653
+const aliasCorto = s => { const t = String(s || '').slice(0, 60), c = t.replace(/\d{6,}$/, ''); return c.replace(/[^a-záéíóúñ]/gi, '').length >= 4 ? c : t; };
+// The name the user gave to that account, or else its alias
+const nombreDest = p => (p.dest && (state.nombresDest || {})[p.dest]) || aliasCorto(p.destNombre);
 function pagosDetectados() {
   const aj = state.ajustesPagos || {}, con = state.tarjetasConocidas || {};
   const ps = buzon.pagos.filter(p => p && /^[\w-]+$/.test(p.id) && /^\d{4}-\d{2}-\d{2}$/.test(p.fecha) && p.monto >= 0).map(p => {
@@ -697,7 +701,7 @@ function pagosDetectados() {
     if (c.ajena && a.mio !== true) d.no = true;
     d.montoCuota = p.montoCuota > 0 ? p.montoCuota : d.monto / d.cuotas;
     d.nota = a.nota || '';
-    if (p.tipo === 'transferencia' && (!String(p.comercio || '').trim() || /^(varios|transferencia|money transfer)$/i.test(String(p.comercio).trim()))) d.comercio = 'Transferencia' + (p.destNombre ? ' a ' + String(p.destNombre).slice(0, 60) : '');
+    if (p.tipo === 'transferencia' && (!String(p.comercio || '').trim() || /^(varios|transferencia|money transfer)$/i.test(String(p.comercio).trim()))) d.comercio = 'Transferencia' + (nombreDest(p) ? ' a ' + nombreDest(p) : '');
     // Row of Ingresos y gastos it goes to (Verdulería...): chosen for this one, or remembered for whom it was paid to
     const reglaFila = (state.filaDest || {})[claveDest(p)];
     d.fila = a.fila !== undefined ? a.fila : reglaFila || '';
@@ -1023,6 +1027,8 @@ function abrirPago(id) {
   const campo = 'width:100%;margin-top:4px';
   bg.innerHTML = `<div class="modal" style="max-width:440px" role="dialog" aria-label="Editar compra">
     <h3>${esc(c.comercio || 'Pago sin nombre')}</h3><div class="muted">${fechaCorta(c.fecha)} · ${$(c.monto)}${c.cuotas > 1 ? ` · ${c.cuotas} cuotas de ${$(c.montoCuota)}` : ''}${c.tarjeta ? ' · ' + c.tarjeta : ''}</div>
+    ${c.tipo === 'transferencia' && c.dest ? `<label style="display:block;margin-top:14px">A quién le transferiste<input type="text" id="peDest" maxlength="60" autocomplete="off" value="${esc((state.nombresDest || {})[c.dest] || '')}" placeholder="${esc(aliasCorto(c.destNombre) || 'Ej: Verdulero')}" style="${campo};font-size:16px"></label>
+    <p class="muted" style="font-size:12.5px;margin:4px 0 0">Se recuerda para todas las transferencias a esa cuenta.</p>` : ''}
     <label style="display:block;margin-top:14px">¿Qué es?<textarea id="peNota" rows="2" placeholder="Ej: notebook de Juan, ya me dio la plata" style="${campo};font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);color:var(--text)">${esc(c.nota)}</textarea></label>
     <label style="display:block;margin-top:10px">De quién es<select id="peQuien" style="${campo}">${personasOrden().map(p => `<option value="${p.id}" ${!mitad && c.asig === p.id ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}
       ${personasOrden().filter(p => p.id !== state.principal).map(p => `<option value="m|${p.id}" ${mitad === p.id ? 'selected' : ''}>Mitad con ${esc(p.nombre)}</option>`).join('')}</select></label>
@@ -1041,6 +1047,12 @@ function guardarPago(id) {
   // only what changed is stored: an untouched category keeps following its shop or its row
   if (cat !== c.cat) { recordarCat(id, cat); cambios.cat = cat; }
   if (sel && sel.value !== c.fila) { const f = recordarFila(id, sel.value); if (f === null) return; cambios.fila = f; }
+  const dest = document.getElementById('peDest');
+  if (dest && c.dest) {
+    const n = dest.value.trim().slice(0, 60);
+    state.nombresDest = state.nombresDest || {};
+    if (n) state.nombresDest[c.dest] = n; else delete state.nombresDest[c.dest];
+  }
   document.getElementById('pedit')?.remove();
   ajustarPago(id, { asig: mitad ? { partes: [{ de: state.principal, frac: .5 }, { de: mitad, frac: .5 }] } : v, nota: nota || undefined, ...cambios });
   if (cambios.fila) avisoFila(id, cambios.fila); else toast(sel ? '✓ Guardado' : '✓ Guardado: cuando subas el resumen pasa solo');
