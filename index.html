@@ -196,7 +196,11 @@ input.esauto::placeholder { color: var(--accent); opacity: 1; } input.estim::pla
 
 /* people, sideways on the phone */
 .personas { display: flex; gap: 8px; overflow-x: auto; margin: 0 -16px 14px; padding: 2px 16px; scroll-padding: 0 16px; scrollbar-width: none; scroll-snap-type: x proximity; } .personas::-webkit-scrollbar { display: none; }
-.pers { flex: 0 0 auto; min-width: 128px; scroll-snap-align: start; display: grid; gap: 0; text-align: left; padding: 9px 13px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
+.persw { position: relative; display: flex; flex: 0 0 auto; min-width: 148px; scroll-snap-align: start; } .persw .pers .n { padding-right: 30px; }
+button.pcopia { position: absolute; top: 2px; right: 2px; min-width: 40px; min-height: 40px; display: grid; place-items: center; color: var(--muted); } button.pcopia:hover { color: var(--accent-strong); }
+.ptj { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.fechastj { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 12px; font-size: 13.5px; color: var(--muted); } .fechastj b { color: var(--text); font-weight: 600; }
+.pers { flex: 1 1 auto; width: 100%; display: grid; align-content: start; gap: 0; text-align: left; padding: 9px 13px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
 .pers .n { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; } .pers b { font-size: 16.5px; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -.01em; } .pers small { font-size: 12px; color: var(--muted); } .pers small.f { color: var(--warn); } .pers small.p { color: var(--me); }
 .pers.on { background: var(--accent-soft); border-color: var(--accent-strong); } .pers.on .n { color: var(--text); }
 
@@ -287,7 +291,7 @@ body.dragging::after { content: "Soltá los PDF acá"; position: fixed; inset: 1
   .hero { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); } .stat { padding: 15px 18px; } .stat .val { font-size: 24px; } .stat:last-child:nth-child(odd) { grid-column: auto; }
   .card { padding: 20px; } .seg { width: fit-content; max-width: 100%; } .seg button { padding: 7px 16px; }
   .leyenda { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0 14px; } .tarj { grid-template-columns: 1fr 1fr; }
-  .personas { margin: 0 0 14px; padding: 2px; flex-wrap: wrap; } .pers { flex: 1 1 140px; max-width: 230px; } .chips { margin: 0 0 12px; padding: 1px; flex-wrap: wrap; } .busca { flex: 1 1 260px !important; }
+  .personas { margin: 0 0 14px; padding: 2px; flex-wrap: wrap; } .persw { flex: 1 1 150px; max-width: 230px; } .chips { margin: 0 0 12px; padding: 1px; flex-wrap: wrap; } .busca { flex: 1 1 260px !important; }
   .modal-bg { align-items: flex-start; padding: 40px 16px; overflow-y: auto; } .modal { border: 1px solid var(--border-strong); border-radius: var(--r-lg); padding: 24px; max-width: 720px !important; max-height: none; }
   .modal[style*="440px"] { max-width: 440px !important; } .modal[style*="460px"], .modal[style*="520px"] { max-width: 520px !important; }
   /* details of one thing: a panel on the side, the list stays in sight */
@@ -329,7 +333,7 @@ body.dragging::after { content: "Soltá los PDF acá"; position: fixed; inset: 1
 .ficha select { min-width: 0; max-width: 62%; text-align: left; } .card > .chips { padding-left: 1px; padding-right: 1px; }
 .modal-bg { overflow-x: hidden; }
 @media (min-width: 701px) and (max-width: 1099px) { .hero:has(> .stat:nth-child(4):last-child) { grid-template-columns: 1fr 1fr; } }
-@media (min-width: 1100px) { .pers { flex-basis: 116px; min-width: 116px; padding: 9px 11px; } }
+@media (min-width: 1100px) { .persw { flex-basis: 140px; min-width: 140px; } .pers { padding: 9px 11px; } }
 .tj .t { flex-wrap: wrap; } .tj .t b { white-space: nowrap; }
 @media (min-width: 901px) { table.presu .concepto { min-width: 172px; } table.presu td.n, table.presu th.n { min-width: 88px; } }
 
@@ -1248,8 +1252,8 @@ async function copiarProx(k, pid, ev) {
   await copiarTexto(textoProx(k, pid), pid);
 }
 // Tapping someone shows only theirs: the total, the detail and what can be sent. xs: [{p, total}]
-function tiraTotales(xs, campo) {
-  return `<div class="personas" role="group" aria-label="Elegir persona">${xs.map(({ p, total }) => { const on = ui[campo] === p.id; return `<button class="pers ${on ? 'on' : ''}" aria-pressed="${on}" onclick="elegirTira('${campo}','${on ? '' : p.id}')"><span class="n">${esc(p.nombre)}${p.id === state.principal ? ' (yo)' : ''}${linkDe(p.id) && campo === 'proxPers' ? ic('link') : ''}</span><b>${$0(total)}</b></button>`; }).join('')}</div>`;
+function tiraTotales(xs, campo, mesCopia) {
+  return `<div class="personas" role="group" aria-label="Elegir persona">${xs.map(({ p, total }) => { const on = ui[campo] === p.id; return `<div class="persw"><button class="pers ${on ? 'on' : ''}" aria-pressed="${on}" onclick="elegirTira('${campo}','${on ? '' : p.id}')"><span class="n">${esc(p.nombre)}${p.id === state.principal ? ' (yo)' : ''}${linkDe(p.id) && campo === 'proxPers' ? ic('link') : ''}</span><b>${$0(total)}</b></button>${mesCopia && total > 0.5 ? botonCopiar(p, `copiarProx('${mesCopia}','${p.id}',event)`) : ''}</div>`; }).join('')}</div>`;
 }
 // Another person starts with everything in view: a filter left from the one before would look like "has nothing"
 function elegirTira(campo, pid) { ui[campo] = pid; ui.proxTipo = ui.proxTarj = ui.hoyTipo = ''; render(); }
@@ -1269,7 +1273,7 @@ function renderProx() {
 
   const quien = !pid ? 'Todos van a pagar' : pid === yo ? 'Vas a pagar' : esc(nombre(pid)) + ' va a pagar';
   let h = lider(`${quien} de tarjetas en ${mesN}`, (estimado && total ? '≈ ' : '') + $0(total), estimado ? '<span class="tag est">estimado</span> Todavía no incluye impuestos ni lo que se compre hasta el cierre.' : 'Según los resúmenes ya cargados.');
-  h += tiraTotales(porP.map(x => ({ p: x.p, total: x.pr.totTarj })), 'proxPers') + alertaCuotas(clas);
+  h += tiraTotales(porP.map(x => ({ p: x.p, total: x.pr.totTarj })), 'proxPers', k) + alertaCuotas(clas);
   if (revisar.length) h += `<div class="card"><h2>Para revisar <span class="sub">${revisar.length} pago${revisar.length === 1 ? '' : 's'} que todavía no ${revisar.length === 1 ? 'se cuenta' : 'se cuentan'}</span></h2>${revisar.map(filaPago).join('')}</div>`;
 
   const orden = (a, b) => b.fecha.localeCompare(a.fecha) || b.monto - a.monto, linea = x => renglon({ ...x, tag: x.t, meta: [x.nota, pid ? '' : x.per.nombre] });
@@ -1300,7 +1304,7 @@ function cardLinks(porP, k) {
   const xs = porP.filter(x => x.p.id !== state.principal); if (!xs.length) return '';
   const con = xs.filter(x => linkDe(x.p.id)).length, l = state.links || {}, est = linksError ? `<span class="bad">No se pudieron actualizar: ${esc(linksError)}</span>` : l.sucio ? '<span class="bad">Hay cambios sin enviar</span>' : linksHora ? `actualizados a las ${linksHora.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}` : 'se actualizan solos cuando abrís esta página';
   return `<div class="card" id="linksCard"><div class="cab"><h2>Compartir por link <span class="sub">${con ? est : 'cada persona ve solo sus gastos del próximo mes, sin tus notas'}</span></h2>${con ? '<button class="small ghost" id="linksBtn" onclick="actualizarLinks()">Actualizar</button>' : ''}</div>
-    ${xs.map(({ p }) => { const si = linkDe(p.id); return `<div class="prow"><span class="rtxt"><span>${esc(p.nombre)}</span><span class="mmeta">${si ? '<span class="ok">● Link activo</span>' : 'Sin link'}</span></span><span class="acc"><button class="ghost" title="Copiar el detalle como texto" aria-label="Copiar detalle de ${esc(p.nombre)}" onclick="copiarProx('${k}','${p.id}',event)">${ic('copy')}</button>${si ? `<button class="ghost" title="Ver, copiar o anular el link" aria-label="Opciones del link de ${esc(p.nombre)}" onclick="abrirLink('${p.id}',event)">${ic('more')}</button><button class="small" onclick="mandarLink('${p.id}')">Mandar</button>` : `<button class="small" onclick="abrirLink('${p.id}',event)">${ic('link')}Crear</button>`}</span></div>`; }).join('')}</div>`;
+    ${xs.map(({ p }) => { const si = linkDe(p.id); return `<div class="prow"><span class="rtxt"><span>${esc(p.nombre)}</span><span class="mmeta">${si ? '<span class="ok">● Link activo</span>' : 'Sin link'}</span></span><span class="acc">${si ? `<button class="ghost" title="Ver, copiar o anular el link" aria-label="Opciones del link de ${esc(p.nombre)}" onclick="abrirLink('${p.id}',event)">${ic('more')}</button><button class="small ghost" onclick="copiarLink('${p.id}')">${ic('copy')}Copiar link</button><button class="small" onclick="mandarLink('${p.id}')">Mandar</button>` : `<button class="ghost" title="Copiar el detalle como texto" aria-label="Copiar detalle de ${esc(p.nombre)}" onclick="copiarProx('${k}','${p.id}',event)">${ic('copy')}</button><button class="small" onclick="abrirLink('${p.id}',event)">${ic('link')}Crear</button>`}</span></div>`; }).join('')}</div>`;
 }
 // Gastos directos: what already left the account (QR, debit, transfers), outside any card statement.
 function renderEsteMes() {
@@ -1464,9 +1468,9 @@ function abrirLink(pid, ev) {
     <div class="toolbar"><span class="sp"></span>${cerrar}<button class="primary" id="linkBtn" ${l.base ? '' : 'disabled'} onclick="crearLink('${pid}')">Crear el link</button></div>`
   : `<p class="muted">Mandáselo una sola vez: siempre muestra lo último. Se actualiza cuando vos abrís esta página.</p>
     <p style="margin:0 0 10px"><span id="linkHora">${linksHora ? '✓ Datos enviados a las ' + linksHora.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : 'Todavía no se enviaron los datos desde que abriste la página.'}</span> <button class="small" id="linkBtn" onclick="actualizarLink('${pid}')">Actualizar ahora</button></p>
-    <input type="text" readonly aria-label="Link de ${n}" value="${esc(link)}" onclick="this.select()" style="width:100%">
+    <input type="text" readonly aria-label="Link de ${n}" value="${esc(link)}" onclick="this.select();this.setSelectionRange(0,this.value.length)" style="width:100%">
     <p class="bad" id="linkErr" role="alert">${esc(linksError)}</p>
-    <div class="toolbar"><button class="danger" id="linkAnular" onclick="anularLink('${pid}')">Anular link</button><span class="sp"></span>${cerrar}<a class="small" href="${esc(link)}" target="_blank" rel="noopener">Ver cómo queda</a><button class="primary" onclick="mandarLink('${pid}')">Mandar link</button></div>`}</div>`;
+    <div class="toolbar"><button class="danger" id="linkAnular" onclick="anularLink('${pid}')">Anular link</button><span class="sp"></span>${cerrar}<a class="small" href="${esc(link)}" target="_blank" rel="noopener">Ver cómo queda</a><button onclick="copiarLink('${pid}')">${ic('copy')}Copiar link</button><button class="primary" onclick="mandarLink('${pid}')">Mandar link</button></div>`}</div>`;
   document.body.appendChild(bg);
 }
 const linkOcupado = si => ['linkBtn', 'linkAnular'].forEach(x => { const b = document.getElementById(x); if (b) b.disabled = si; });
@@ -1505,7 +1509,12 @@ async function anularLink(pid) {
 async function mandarLink(pid) {
   const url = linkDe(pid);
   if (navigator.share && esCelu()) { try { await navigator.share({ title: 'Tus gastos del próximo mes', url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
-  try { await navigator.clipboard.writeText(url); toast(`📋 Copié el link de ${nombre(pid)}. Pegalo en WhatsApp.`); } catch (e) { toast('❌ No pude copiarlo: seleccionalo y copialo a mano'); }
+  copiarLink(pid);
+}
+async function copiarLink(pid) {
+  if (await alPortapapeles(linkDe(pid))) return toast(`📋 Copié el link de ${nombre(pid)}. Pegalo en WhatsApp.`);
+  if (!document.getElementById('linkm')) abrirLink(pid);   // there the link can be selected by hand
+  toast('❌ El navegador no me dejó copiar: mantené apretado el link y elegí Copiar');
 }
 // Every link at once, from the list
 async function actualizarLinks() {
@@ -1814,11 +1823,19 @@ function buscarMov(el) {
   ui.buscar = el.value; clearTimeout(window._bt);
   window._bt = setTimeout(() => { render(); const i = document.getElementById('buscaMov'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 250);
 }
+// Copies someone's expenses, ready to send, without having to open them first
+const botonCopiar = (p, click) => `<button class="iconbtn ghost pcopia" title="Copiar los gastos de ${esc(p.nombre)}" aria-label="Copiar los gastos de ${esc(p.nombre)}" onclick="${click}">${ic('copy')}</button>`;
+// When each statement closed and is due, always in view
+function fechasTarjetas(mes) {
+  const xs = Object.entries(mes.resumenes || {}).filter(([, r]) => r.cierre || r.vencimiento);
+  return xs.length ? `<div class="fechastj">${xs.map(([t, r]) => `<span><span class="tag ${t.toLowerCase()}">${t}</span> ${[r.cierre && `cerró <b>${fechaObj(r.cierre)}</b>`, r.vencimiento && `vence <b>${fechaObj(r.vencimiento)}</b>`].filter(Boolean).join(' · ')}</span>`).join('')}</div>` : '';
+}
 function tiraPersonas(mk, mes, tot, porT) {
   const yo = state.principal, xs = personasOrden().filter(p => tot[p.id] || mes.gastos.some(g => esDe(g, p.id))).map(p => ({ p, e: estadoPago(mes, p.id, porT) }));
   const orden = x => x.p.id === yo ? 0 : x.e.deuda > 0.005 && !x.e.todo ? 1 : 2;   // me, whoever owes, the ones already settled
   return `<div class="personas" role="group" aria-label="Filtrar por persona">${xs.sort((a, b) => orden(a) - orden(b) || b.e.falta - a.e.falta).map(({ p, e }) => { const on = ui.filtroPersona === p.id;
-    return `<button class="pers ${on ? 'on' : ''}" aria-pressed="${on}" onclick="filtrar('${p.id}')"><span class="n">${esc(p.nombre)}${p.id === yo ? ' (yo)' : ''}</span><b>${$0(tot[p.id] || 0)}</b>${p.id === yo ? '<small>mis gastos</small>' : e.todo ? '<small class="p">✓ pagó</small>' : e.deuda > 0.005 ? `<small class="f">${e.parte ? 'falta ' + $0(e.falta) : 'sin pagar'}</small>` : '<small>sin deuda</small>'}</button>`; }).join('')}</div>`;
+    const tjs = ordenTarjetas(Object.keys(porT[p.id] || {})).filter(t => Math.abs(porT[p.id][t]) >= 0.005);
+    return `<div class="persw"><button class="pers ${on ? 'on' : ''}" aria-pressed="${on}" onclick="filtrar('${p.id}')"><span class="n">${esc(p.nombre)}${p.id === yo ? ' (yo)' : ''}</span><b>${$0(tot[p.id] || 0)}</b>${p.id === yo ? '<small>mis gastos</small>' : e.todo ? '<small class="p">✓ pagó</small>' : e.deuda > 0.005 ? `<small class="f">${e.parte ? 'falta ' + $0(e.falta) : 'sin pagar'}</small>` : '<small>sin deuda</small>'}${tjs.map(t => `<span class="ptj"><span>${nombreTarjeta(t)}</span><span>${$0(porT[p.id][t])}</span></span>`).join('')}</button>${botonCopiar(p, `copiarPersona('${mk}','${p.id}',event)`)}</div>`; }).join('')}</div>`;
 }
 // The person picked: how much on each card, payments, and what can be sent
 function fichaPersona(mk, mes, pid, tot, porT) {
@@ -1879,7 +1896,7 @@ function renderMes(mk) {
       <select aria-label="Categoría para los elegidos" onchange="cambiarVarios('${mk}','cat',this.value)"><option value="_">Poner categoría…</option>${opcionesCat(null).replace(' selected', '')}</select>
       <select aria-label="Persona para los elegidos" onchange="cambiarVarios('${mk}','de',this.value)"><option value="_">Pasar a…</option>${personasOrden().map(p => `<option value="${p.id}">${esc(p.nombre)}</option>`).join('')}<option value="${NO_CONTAR}">— No contar</option></select>
       ${elegidos.length < gs.length ? `<button class="small ghost" onclick="ui.sel=Object.fromEntries(filtrarMovs(state.meses['${mk}']).map(g=>[g.id,true]));render()">Elegir los ${gs.length}</button>` : ''}<button class="small ghost" onclick="ui.sel={};ui.selModo=false;render()">${ic('x')}Soltar</button></div>` : '';
-  return tiraPersonas(mk, mes, tot, porT) + (fp ? fichaPersona(mk, mes, fp, tot, porT) : '') + `<div class="split2"><div>${cuadroControl(mk)}${lista}</div><div class="rail">${cardCatMes(mk)}${manual}${resumenes}</div></div>${barra}`;
+  return fechasTarjetas(mes) + tiraPersonas(mk, mes, tot, porT) + (fp ? fichaPersona(mk, mes, fp, tot, porT) : '') + `<div class="split2"><div>${cuadroControl(mk)}${lista}</div><div class="rail">${cardCatMes(mk)}${manual}${resumenes}</div></div>${barra}`;
 }
 function elegirMov(id, si) { ui.sel = ui.sel || {}; if (si) ui.sel[id] = true; else delete ui.sel[id]; render(); }
 // The same change for every movement picked. Each one is remembered as if it had been changed by hand
@@ -3456,8 +3473,8 @@ function textoPersona(mk, pid) {
   const gs = mes.gastos.filter(g => esDe(g, pid)).sort((a, b) => a.fecha.localeCompare(b.fecha));
   const porT = totalesPorTarjeta(mes)[pid] || {};
   const tarjetas = ordenTarjetas([...new Set(gs.map(g => g.tarjeta))]);
-  // due date of each card's statement, when it was read from the PDF
-  const vence = tj => { const r = mes.resumenes && mes.resumenes[tj]; return r && r.vencimiento ? ` (vence ${fechaObj(r.vencimiento)})` : ''; };
+  // closing and due dates of each card's statement, when they were read from the PDF
+  const vence = tj => { const r = mes.resumenes && mes.resumenes[tj]; const f = r ? [r.cierre && 'cerró ' + fechaObj(r.cierre), r.vencimiento && 'vence ' + fechaObj(r.vencimiento)].filter(Boolean) : []; return f.length ? ` (${f.join(' · ')})` : ''; };
   // what was paid on each card and what is left, so the payment is not only in the grand total
   const pagoTj = tj => {
     const pago = pagosDe(mes, pid, tj).reduce((a, x) => a + x.monto, 0);
@@ -3490,12 +3507,16 @@ async function copiarPersona(mk, pid, ev) {
   await copiarTexto(textoPersona(mk, pid), pid);
 }
 async function copiarTexto(t, pid) {
-  try { await navigator.clipboard.writeText(t); }
-  catch (e) {
-    const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta);
-    ta.select(); document.execCommand('copy'); ta.remove();
-  }
-  toast(`📋 Copié el detalle de ${nombre(pid)}. Pegalo en WhatsApp o donde quieras.`);
+  toast(await alPortapapeles(t) ? `📋 Copié el detalle de ${nombre(pid)}. Pegalo en WhatsApp o donde quieras.` : '❌ El navegador no me dejó copiar');
+}
+// Some phone browsers refuse the modern way: then the old one, which on iPhone needs the range set by hand. Says whether it worked
+async function alPortapapeles(t) {
+  try { await navigator.clipboard.writeText(t); return true; } catch (e) {}
+  const ta = document.createElement('textarea'), antes = document.activeElement; ta.value = t; ta.readOnly = true;
+  ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px'; document.body.appendChild(ta);
+  let ok = false; try { ta.focus({ preventScroll: true }); ta.select(); ta.setSelectionRange(0, t.length); ok = document.execCommand('copy'); } catch (e) {}
+  ta.remove(); if (antes && antes.focus) antes.focus({ preventScroll: true });
+  return ok;
 }
 
 // ===== RENDER =====
@@ -3521,7 +3542,7 @@ function render() {
   const [pintar, dibujar] = pantallas[ui.tab];
   main.innerHTML = bannerArchivo() + subnav() + (!hayDatos() && driveOcupado ? esqueleto() : pintar());
   if (dibujar) dibujar();
-  main.querySelectorAll('.personas .pers.on').forEach(b => { const c = b.parentElement; c.scrollLeft = b.offsetLeft - (c.clientWidth - b.offsetWidth) / 2; });   // on the phone the one picked stays in sight
+  main.querySelectorAll('.personas .pers.on').forEach(b => { const c = b.closest('.personas'); c.scrollLeft = b.parentElement.offsetLeft - (c.clientWidth - b.offsetWidth) / 2; });   // on the phone the one picked stays in sight
   programarLinks();
   if (foco) { const el = main.querySelector(`[data-focus="${foco}"]`); if (el) { el.focus(); if (el.select) el.select(); } }
 }
