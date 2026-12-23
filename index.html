@@ -1546,11 +1546,30 @@ function fuenteDe(de) {
   for (var k in REMITENTES) if (dom === k || dom.slice(-k.length - 1) === '.' + k) return REMITENTES[k];
   return '';
 }
+// BBVA: "Pagaste con tarjeta de crédito [adicional] ... con la tarjeta de crédito Visa terminada en 1234[, a nombre de X].
+// 18/12/2026 COMERCIO ARS 1.234,00"
+function leerBBVA(t, ms) {
+  var c = t.match(/se realiz[oó] un (?:pago|consumo) con (?:la|tu) tarjeta de (cr[eé]dito|d[eé]bito)(?: adicional)?\s*([a-záéíóú]*)[^.]{0,20}?terminada en\s*(\d{4})(?:\s*,?\s*a nombre de\s+([^.]{3,60}))?/i);
+  if (!c) return null;
+  var d = t.slice(c.index).match(/(\d{2})\/(\d{2})\/(\d{4})\s+(.{2,60}?)\s+(ARS|USD|U\$S|\$)\s*(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)/);
+  if (!d) return null;
+  var monto = parseFloat(d[6].replace(/\./g, '').replace(',', '.')), credito = /^cr/i.test(c[1]);
+  if (!(monto > 0)) return null;
+  var marca = /master/i.test(c[2]) ? 'Mastercard' : /visa/i.test(c[2]) ? 'Visa' : '';
+  // an additional card is never mine; with no name in the mail the page asks, once per card
+  var titular = /tarjeta de (cr[eé]dito|d[eé]bito) adicional/i.test(t) ? 'otro' : c[4] ? titularDe(c[4]) : 'duda';
+  return {
+    id: '', fuente: 'bbva', ts: new Date(ms).toISOString(), fecha: d[3] + '-' + d[2] + '-' + d[1], monto: monto, bruto: monto, moneda: /^U/.test(d[5]) ? 'USD' : 'ARS',
+    comercio: d[4].trim(), medio: credito ? (marca ? 'credito' : 'otra') : 'debito', tarjeta: credito ? marca : '', ult4: c[3],
+    cuotas: 1, montoCuota: 0, tipo: 'compra', estado: 'aprobado', titular: titular
+  };
+}
 function leerMail(de, asunto, texto, ms) {
   var fuente = fuenteDe(de);
   if (!fuente) return null;
   var t = (asunto + ' . ' + texto).replace(/\s+/g, ' ');
   if (/recibiste|te transfiri|te envi[oó]|cobraste|rechazad|no pudimos|resumen de (tu )?cuenta|tu resumen|vencimiento|c[oó]digo de/i.test(asunto)) return null;
+  if (fuente === 'bbva') { var b = leerBBVA(t, ms); if (b) return b; }
   var ini = t.search(/pagaste|compraste|realizaste (un|una) (pago|compra|consumo)|(compra|consumo|pago) (aprobad[oa]|realizad[oa]|exitos[oa])|hiciste (un|una) (pago|compra)|tu (pago|compra|consumo) (de|en|por|con)/i);
   if (ini < 0) return null;
   var v = t.slice(ini, ini + 700);
