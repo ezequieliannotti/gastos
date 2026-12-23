@@ -1249,8 +1249,10 @@ async function copiarProx(k, pid, ev) {
 }
 // Tapping someone shows only theirs: the total, the detail and what can be sent. xs: [{p, total}]
 function tiraTotales(xs, campo) {
-  return `<div class="personas" role="group" aria-label="Elegir persona">${xs.map(({ p, total }) => { const on = ui[campo] === p.id; return `<button class="pers ${on ? 'on' : ''}" aria-pressed="${on}" onclick="ui.${campo}='${on ? '' : p.id}';render()"><span class="n">${esc(p.nombre)}${p.id === state.principal ? ' (yo)' : ''}${linkDe(p.id) && campo === 'proxPers' ? ic('link') : ''}</span><b>${$0(total)}</b></button>`; }).join('')}</div>`;
+  return `<div class="personas" role="group" aria-label="Elegir persona">${xs.map(({ p, total }) => { const on = ui[campo] === p.id; return `<button class="pers ${on ? 'on' : ''}" aria-pressed="${on}" onclick="elegirTira('${campo}','${on ? '' : p.id}')"><span class="n">${esc(p.nombre)}${p.id === state.principal ? ' (yo)' : ''}${linkDe(p.id) && campo === 'proxPers' ? ic('link') : ''}</span><b>${$0(total)}</b></button>`; }).join('')}</div>`;
 }
+// Another person starts with everything in view: a filter left from the one before would look like "has nothing"
+function elegirTira(campo, pid) { ui[campo] = pid; ui.proxTipo = ui.proxTarj = ui.hoyTipo = ''; render(); }
 function renderProx() {
   const clas = clasificarPagos(), de = s => clas.filter(c => c.sit === s), k = ui.proxMes || mesBaseProx(), yo = state.principal, mesN = mesPalabra(k);
   const revisar = de('revisar'), porP = personasOrden().map(x => ({ p: x, pr: proyeccion(k, x.id, clas) })).filter(x => x.p.id === yo || x.pr.totTarj > 0.5 || linkDe(x.p.id));
@@ -1276,7 +1278,7 @@ function renderProx() {
   if (todos.length) lista = `<div class="card"><div class="cab"><h2>De qué se compone <span class="sub">${vis.length} gasto${vis.length === 1 ? '' : 's'} · ${$0(suma(vis))} · tocá una parte para filtrar, o una compra para editarla</span></h2>${pid ? `<button class="small ghost" onclick="copiarProx('${k}','${pid}',event)" title="Copiar el detalle para mandar">${ic('copy')}Copiar</button>` : ''}</div>
     ${barraSeg([{ id: 'nuevos', t: 'Compras nuevas', s: cuantos('nuevos'), v: suma(tipo('nuevos')), c: '--accent-strong' }, { id: 'cuotas', t: 'Cuotas que ya venían', s: cuantos('cuotas'), v: suma(tipo('cuotas')), c: '--m-aho' }, { id: 'repetidos', t: 'Todos los meses', s: cuantos('repetidos') ? 'estimado' : '', v: suma(tipo('repetidos')), c: '--m-est' }], 'proxTipo')}
     ${tarjs.length > 1 ? `<div class="chips" style="margin-top:10px">${[['', 'Las dos tarjetas'], ...tarjs.map(t => [t, t])].map(([v, t]) => `<button class="${(ui.proxTarj || '') === v ? 'on' : ''}" aria-pressed="${(ui.proxTarj || '') === v}" onclick="ui.proxTarj='${v}';render()">${t}</button>`).join('')}</div>` : ''}
-    ${vis.length ? grupo('nuevos', 'Compras nuevas', 'masNue') + grupo('cuotas', 'Cuotas que ya venían', 'masDet') + grupo('repetidos', 'Todos los meses · destildá lo que no vaya', 'masRep') : '<p class="muted">No hay gastos con estos filtros.</p>'}</div>`;
+    ${vis.length ? grupo('nuevos', 'Compras nuevas', 'masNue') + grupo('cuotas', 'Cuotas que ya venían', 'masDet') + grupo('repetidos', 'Todos los meses · destildá lo que no vaya', 'masRep') : `<p class="muted">No hay gastos con este filtro. <button class="txt" onclick="ui.proxTipo=ui.proxTarj='';render()">Ver los ${todos.length}</button></p>`}</div>`;
   else if (!reales.length) lista = `<div class="card empty" style="padding:26px 16px"><p style="margin:0">Todavía no hay cuotas ni compras para ${mesN}.</p></div>`;
   if (reales.length && state.meses[k]) lista += `<div class="card"><p style="margin:0">El resumen de ${reales.join(' y ')} ya está cargado. <button class="txt" onclick="ui.mes='${k}';irA('mov','${pid}')">Ver los gastos en Movimientos</button></p></div>`;
 
