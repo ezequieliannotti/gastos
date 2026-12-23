@@ -1274,6 +1274,7 @@ function renderProx() {
     ${cuadro(`Vas a pagar de tarjetas en ${mesN}`, p.totTarj, estimado ? 'tu parte, por ahora · sin impuestos' : 'tu parte, según el resumen', true)}
     ${p.tarjetas.map(x => { const c = !x.real && proximoCierre(x.t), otro = c && mesesEntre(ultimoResumen(x.t), k) === 1; return cuadro(`<span class="tag ${x.t.toLowerCase()}">${x.t}</span>`, x.total, x.real ? 'resumen cargado' : otro ? `estimado · ${c.fecha < hoyISO() ? 'cerró' : 'cierra'} ${c.de === 'estimado' ? 'cerca del' : 'el'} ${fechaCorta(c.fecha).slice(0, 5)}` : 'estimado'); }).join('')}</div>`;
   if (porP.some(x => x.pr.totTarj > 0.5)) h += cuadrosPersona(porP.map(x => ({ p: x.p, total: x.pr.totTarj, filas: x.pr.tarjetas.filter(t => t.total > 0.5).map(t => [`<span class="tag ${t.t.toLowerCase()}">${t.t}</span>`, t.total]) })), 'proxPers', k);
+  h += alertaCuotas(clas);
   if (revisar.length) h += `<div class="card"><h2>Para revisar <span class="sub">${revisar.length} pago${revisar.length === 1 ? '' : 's'} que todavía no ${revisar.length === 1 ? 'se cuenta' : 'se cuentan'}</span></h2>${revisar.map(filaPago).join('')}</div>`;
 
   // one row per person and purchase: a shared purchase shows each one's part
@@ -1336,6 +1337,24 @@ function renderEsteMes() {
     <p class="muted" style="font-size:13px;margin:0 0 10px">Los que mandás a una fila tuya, como Verdulería, se suman en esa fila. Si en ella escribís un monto a mano, se usa el tuyo.</p>
     ${sub('Devueltos', clas.filter(c => c.sit === 'devuelto'))}${sub('Descartados', clas.filter(c => c.sit === 'no'))}${problema ? '' : `<div style="margin-top:14px">${conexion}</div>`}`);
   return h;
+}
+
+// The bank's mail gives the total and never the installments: until the user says, the whole purchase counts in one month.
+// Asked for the ones that matter, except shops that in the statements were always charged in one payment (fuel, insurance).
+const MIN_CUOTAS = 30000;
+function faltanCuotas(clas = clasificarPagos()) {
+  const cs = clas.filter(c => c.sit === 'pendiente' && c.fuente === 'bbva' && !c.cuotasMano && c.cuotas === 1 && c.moneda === 'ARS' && c.bruto >= MIN_CUOTAS);
+  if (!cs.length) return [];
+  const gs = Object.values(state.meses).flatMap(m => m.gastos.filter(g => g.seccion === 'consumos' && g.tarjeta !== 'Manual'));
+  return cs.filter(c => { const suyos = gs.filter(g => mismoComercio(c.comercio, g.desc)); return !suyos.length || suyos.some(g => g.cuota); })
+    .sort((a, b) => b.fecha.localeCompare(a.fecha));
+}
+function alertaCuotas(clas) {
+  const xs = faltanCuotas(clas);
+  if (!xs.length) return '';
+  return `<div class="copiasbox"><div><b>¿${xs.length === 1 ? 'Esta compra fue' : 'Estas compras fueron'} en cuotas?</b> El mail del banco no lo dice y por ahora ${xs.length === 1 ? 'se cuenta entera' : 'se cuentan enteras'} en un mes. En la app de BBVA ves el valor de la cuota.</div>
+    ${xs.map(c => `<div class="copiarow"><span><b>${esc(sinMerpago(c.comercio || 'Compra'))}</b> <span class="muted">· ${fechaCorta(c.fecha)} · ${esc(partesDet(c).map(q => nombre(q.de)).join(' y '))} · ${$(c.bruto)}</span></span><span class="sp" style="flex:1"></span>
+      <select aria-label="Cuotas de ${esc(c.comercio || 'la compra')}" onchange="if(this.value)ajustarPago('${c.id}',{cuotas:+this.value})"><option value="">¿Cuántas cuotas?</option><option value="1">1 pago</option>${Array.from({ length: 23 }, (_, i) => i + 2).map(n => `<option value="${n}">${n} de ${$(c.bruto / n)}</option>`).join('')}</select></div>`).join('')}</div>`;
 }
 
 // Main screen: every detected payment still without a category (or waiting for an answer), to sort out right there.
@@ -2925,7 +2944,7 @@ function venceTexto(f) {
 }
 function renderResumen() {
   const meses = mesesOrden();
-  if (!meses.length) return bandejaPagos() + estadoVacio('Todavía no subiste ningún resumen', 'Subí el PDF de la Visa o la Mastercard y te armo los gastos del mes separados por persona.');
+  if (!meses.length) return alertaCuotas() + bandejaPagos() + estadoVacio('Todavía no subiste ningún resumen', 'Subí el PDF de la Visa o la Mastercard y te armo los gastos del mes separados por persona.');
   const pers = personasOrden();
   const tot = {}; meses.forEach(k => tot[k] = totalesMes(state.meses[k]));
   const suma = o => Object.values(o).reduce((a, b) => a + b, 0);
@@ -2941,7 +2960,7 @@ function renderResumen() {
   const cuotasTodos = Object.values(cuotas).reduce((a, o) => a + suma(o), 0);
   const celu = esCelu();
 
-  let h = bandejaPagos() + `<div class="hero">
+  let h = alertaCuotas() + bandejaPagos() + `<div class="hero">
     <div class="stat me"><div class="lbl">Mis gastos</div><div class="val">${$0(mio)}</div><div class="hint">${prev ? deltaMes(mio, tot[prev][yo] || 0, mesCorto(prev)) : ''}</div>${spark(meses.map(m => tot[m][yo] || 0))}</div>
     <div class="stat"><div class="lbl">Total de tarjetas</div><div class="val">${$0(total)}</div><div class="hint">${prev ? deltaMes(total, suma(tot[prev]), mesCorto(prev)) : Object.keys(mes.resumenes).join(' + ')}</div>${spark(meses.map(m => suma(tot[m])), 'var(--s1)')}</div>
     <div class="stat"><div class="lbl">Me tienen que pagar</div><div class="val">${$0(pendiente)}</div><div class="hint">${pendiente > 0.5 ? `Ya cobré ${$0(aCobrar - pendiente)} de ${$0(aCobrar)}` : 'Todo cobrado'}</div>${aCobrar > 0 ? `<div class="bar ${pendiente <= 0.5 ? 'lleno' : ''}"><i style="width:${Math.min(100, (aCobrar - pendiente) / aCobrar * 100).toFixed(1)}%"></i></div>` : ''}</div>
