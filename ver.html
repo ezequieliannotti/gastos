@@ -16,6 +16,9 @@ h1 { font-size: 21px; margin: 0; letter-spacing: -.015em; } h2 { font-size: 13.5
 .fila { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--border); }
 .fila b { white-space: nowrap; font-variant-numeric: tabular-nums; } .fila div { min-width: 0; overflow-wrap: anywhere; }
 .cab { display: flex; justify-content: space-between; align-items: center; } .cab b { font-size: 18px; }
+.fechas { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 14px; }
+.ftj { border-radius: 16px; padding: 13px 15px; border: 1px solid currentColor; } .ftj strong { font-size: 15px; }
+.ftj div { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; font-size: 14px; } .ftj span { white-space: nowrap; } .ftj small { font-size: 12px; font-weight: 400; } .ftj .vence { font-size: 17px; font-weight: 700; }
 .tag { border-radius: 99px; padding: 2px 10px; font-size: 12.5px; font-weight: 600; } .visa { background: var(--visa-bg); color: var(--visa); } .mastercard { background: var(--master-bg); color: var(--master); }
 </style></head><body><main id="m"><p class="muted">Cargando…</p></main>
 <script>
@@ -23,12 +26,20 @@ h1 { font-size: 21px; margin: 0; letter-spacing: -.015em; } h2 { font-size: 13.5
 const plata = n => '$ ' + new Intl.NumberFormat('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
 const el = (tag, cls, ...hijos) => { const x = document.createElement(tag); if (cls) x.className = cls; x.append(...hijos); return x; };
 const fecha = f => f ? f.slice(8, 10) + '/' + f.slice(5, 7) + '/' + f.slice(2, 4) : '';
+// Closing and due date of each card, in its colour
+function fechas(xs) {
+  const h = new Date(), hoy = h.getFullYear() + '-' + String(h.getMonth() + 1).padStart(2, '0') + '-' + String(h.getDate()).padStart(2, '0');
+  const lin = (cls, txt, iso, aprox) => el('div', cls, el('span', '', txt, ...(aprox ? [el('small', '', ' aprox.')] : [])), el('span', '', fecha(iso).slice(0, 5)));
+  return el('div', 'fechas', ...xs.map(x => el('div', 'ftj ' + (x.t === 'Visa' ? 'visa' : 'mastercard'), el('strong', '', x.t),
+    lin('', x.cierra < hoy ? 'Cerró' : 'Cierra', x.cierra, x.aproxC),
+    ...(x.vence ? [lin('vence', x.vence < hoy ? 'Venció' : 'Vence', x.vence, x.aproxV)] : []))));
+}
 function pintar(d) {
   const m = document.getElementById('m'), est = d.tarjetas.some(t => !t.real), act = new Date(d.actualizado);
   document.title = d.nombre + ' · ' + d.mes;
   m.replaceChildren(el('h1', '', d.nombre + ' · ' + d.mes),
     el('p', 'muted', 'Actualizado el ' + act.toLocaleString('es-AR', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })),
-    el('div', 'card total', el('div', 'muted', est ? 'Total hasta ahora' : 'Total'), el('div', 'grande', plata(d.total)), el('div', 'muted', est ? 'Estimado: puede cambiar cuando llegue el resumen.' : 'Según el resumen.')));
+    fechas(d.fechas || []), el('div', 'card total', el('div', 'muted', est ? 'Total hasta ahora' : 'Total'), el('div', 'grande', plata(d.total)), el('div', 'muted', est ? 'Estimado: puede cambiar cuando llegue el resumen.' : 'Según el resumen.')));
   for (const t of d.tarjetas) {
     const c = el('div', 'card', el('div', 'cab', el('span', 'tag ' + (t.t === 'Visa' ? 'visa' : 'mastercard'), t.t), el('b', '', plata(t.total))));
     c.append(el('p', 'muted', t.real ? 'Según el resumen' : 'Todavía sin resumen'));

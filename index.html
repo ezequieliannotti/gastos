@@ -509,7 +509,7 @@ function parseResumen(lines) {
   const all = texts.join('\n');
   const res = {
     tarjeta: detectarTarjeta(texts),
-    cierre: null, vencimiento: null, proxCierre: null, saldoPesos: null, saldoUSD: null,
+    cierre: null, vencimiento: null, proxCierre: null, proxVencimiento: null, saldoPesos: null, saldoUSD: null,
     titulares: [],   // [{nombre, totalPesos, totalUSD}]
     gastos: [],      // [{fecha, desc, cuota, cupon, titular, pesos, usd, seccion}]
     warnings: []
@@ -535,7 +535,11 @@ function parseResumen(lines) {
     const blob = texts.slice(pi, pi + 6).join(' ');
     const fs = (blob.slice(blob.search(/PR[ÓO]\s*XIMO\s+CIERRE/i)).match(/\d{2}-[A-Za-z]{3}-\d{2}/g) || []).map(parseFecha)
       .filter(f => f && fechaISO(f) > fechaISO(res.cierre) && !(res.vencimiento && fechaISO(f) === fechaISO(res.vencimiento)));
-    if (fs.length) res.proxCierre = fs.reduce((a, b) => fechaISO(a) < fechaISO(b) ? a : b);
+    if (fs.length) {
+      res.proxCierre = fs.reduce((a, b) => fechaISO(a) < fechaISO(b) ? a : b);
+      const dias = f => (Date.parse(fechaISO(f)) - Date.parse(fechaISO(res.proxCierre))) / 86400000;
+      res.proxVencimiento = fs.filter(f => dias(f) >= 3 && dias(f) <= 30).sort((a, b) => dias(a) - dias(b))[0] || null;
+    }
   }
 
   // Column x (right edge) for PESOS / DÓLARES, from the detail header.
@@ -662,6 +666,24 @@ function proximoCierre(t) {
   if (a && a.desde === k) return { fecha: a.fecha, de: 'usuario', k };
   if (r.proxCierre) return { fecha: isoDe(r.proxCierre), de: 'resumen', k };
   return { fecha: sumarDias(isoDe(r.cierre), 28), de: 'estimado', k };
+}
+// Its due date: typed by the user, printed on the last statement, or as many days after the closing as last time.
+function proximoVencimiento(t) {
+  const c = proximoCierre(t);
+  if (!c) return null;
+  const r = state.meses[c.k].resumenes[t], a = (state.proxVences || {})[t];
+  if (a && a.desde === c.k && a.fecha > c.fecha) return { fecha: a.fecha, de: 'usuario' };
+  if (r.proxVencimiento && isoDe(r.proxVencimiento) > c.fecha) return { fecha: isoDe(r.proxVencimiento), de: 'resumen' };
+  return { fecha: sumarDias(c.fecha, r.vencimiento ? Math.max(1, diasEntre(isoDe(r.cierre), isoDe(r.vencimiento))) : 13), de: 'estimado' };
+}
+// Closing and due date of the statement that is paid in month k; null when it is further away than the next one
+function fechasTarjeta(t, k) {
+  const r = state.meses[k] && state.meses[k].resumenes[t];
+  if (r && r.cierre) return { t, cierra: isoDe(r.cierre), vence: isoDe(r.vencimiento), aproxC: false, aproxV: false };
+  const u = ultimoResumen(t);
+  if (!u || mesesEntre(u, k) !== 1) return null;
+  const c = proximoCierre(t), v = proximoVencimiento(t);
+  return { t, cierra: c.fecha, vence: v.fecha, aproxC: c.de === 'estimado', aproxV: v.de === 'estimado' };
 }
 // Which statement a purchase belongs to. cerrado: that statement is already loaded, so the purchase should be in it.
 function cicloDe(t, iso) {
@@ -1171,6 +1193,13 @@ function fijarCierre(t, fecha) {
   else delete state.proxCierres[t];
   save(); render();
 }
+function fijarVence(t, fecha) {
+  const c = proximoCierre(t); if (!c) return;
+  state.proxVences = state.proxVences || {};
+  if (/^\d{4}-\d{2}-\d{2}$/.test(fecha) && fecha > c.fecha) state.proxVences[t] = { fecha, desde: c.k };
+  else { delete state.proxVences[t]; if (fecha) toast('El vencimiento tiene que ser después del cierre: corregí primero la fecha de cierre.'); }
+  save(); render();
+}
 function proyFijo(id, va) {
   state.proyNo = state.proyNo || {};
   if (va) delete state.proyNo[id]; else state.proyNo[id] = true;
@@ -1280,7 +1309,7 @@ function renderProx() {
   const estimado = p.tarjetas.some(x => !x.real), reales = p.tarjetas.filter(x => x.real).map(x => x.t);
   let h = navMes(k, 'proxMes') + `<div class="hero h3">
     ${cuadro(`Vas a pagar de tarjetas en ${mesN}`, p.totTarj, estimado ? 'tu parte, por ahora · sin impuestos' : 'tu parte, según el resumen', true)}
-    ${p.tarjetas.map(x => { const c = !x.real && proximoCierre(x.t), otro = c && mesesEntre(ultimoResumen(x.t), k) === 1; return cuadro(`<span class="tag ${x.t.toLowerCase()}">${x.t}</span>`, x.total, x.real ? 'resumen cargado' : otro ? `estimado · ${c.fecha < hoyISO() ? 'cerró' : 'cierra'} ${c.de === 'estimado' ? 'cerca del' : 'el'} ${fechaCorta(c.fecha).slice(0, 5)}` : 'estimado'); }).join('')}</div>`;
+    ${p.tarjetas.map(x => { const c = !x.real && proximoCierre(x.t), otro = c && mesesEntre(ultimoResumen(x.t), k) === 1; return cuadro(`<span class="tag ${x.t.toLowerCase()}">${x.t}</span>`, x.total, x.real ? 'resumen cargado' : otro ? `estimado · ${c.fecha < hoyISO() ? 'cerró' : 'cierra'} ${c.de === 'estimado' ? 'cerca del' : 'el'} ${fechaCorta(c.fecha).slice(0, 5)} · vence ${(v => (v.de === 'estimado' ? 'cerca del ' : 'el ') + fechaCorta(v.fecha).slice(0, 5))(proximoVencimiento(x.t))}` : 'estimado'); }).join('')}</div>`;
   if (porP.some(x => x.pr.totTarj > 0.5)) h += cuadrosPersona(porP.map(x => ({ p: x.p, total: x.pr.totTarj, filas: x.pr.tarjetas.filter(t => t.total > 0.5).map(t => [`<span class="tag ${t.t.toLowerCase()}">${t.t}</span>`, t.total]) })), 'proxPers', k);
   h += alertaCuotas(clas);
   if (revisar.length) h += `<div class="card"><h2>Para revisar <span class="sub">${revisar.length} pago${revisar.length === 1 ? '' : 's'} que todavía no ${revisar.length === 1 ? 'se cuenta' : 'se cuentan'}</span></h2>${revisar.map(filaPago).join('')}</div>`;
@@ -1304,7 +1333,7 @@ function renderProx() {
   if (reales.length && state.meses[k]) h += `<div class="card"><p style="margin:0">El resumen de ${reales.join(' y ')} ya está cargado. <a href="#" onclick="ui.mes='${k}';irA('mov');return false">Ver los gastos en Movimientos</a></p></div>`;
 
   const sub = (tit, xs) => xs.length ? plegable('s-' + tit, `${tit} <span class="muted">(${xs.length})</span>`, xs.map(filaPago).join(''), 'subpleg') : '';
-  h += plegable('masProx', 'Más opciones <span class="muted">· fechas de cierre y pagos que no se cuentan acá</span>', ORDEN_TARJ.map(t => { const c = proximoCierre(t); return c ? `<div class="lrow"><label for="cie${t}">Próximo cierre ${t} <span class="muted">· ${c.de === 'resumen' ? 'según tu resumen' : c.de === 'usuario' ? 'lo pusiste vos' : 'estimado: corregilo si sabés la fecha'}</span></label><input type="date" id="cie${t}" value="${c.fecha}" onchange="fijarCierre('${t}',this.value)"></div>` : ''; }).join('')
+  h += plegable('masProx', 'Más opciones <span class="muted">· fechas de cierre y vencimiento, y pagos que no se cuentan acá</span>', ORDEN_TARJ.map(t => { const c = proximoCierre(t); return c ? `<div class="lrow"><label for="cie${t}">Próximo cierre ${t} <span class="muted">· ${c.de === 'resumen' ? 'según tu resumen' : c.de === 'usuario' ? 'lo pusiste vos' : 'estimado: corregilo si sabés la fecha'}</span></label><input type="date" id="cie${t}" value="${c.fecha}" onchange="fijarCierre('${t}',this.value)"></div>${(v => `<div class="lrow"><label for="ven${t}">Próximo vencimiento ${t} <span class="muted">· ${v.de === 'resumen' ? 'según tu resumen' : v.de === 'usuario' ? 'lo pusiste vos' : 'estimado: corregilo si sabés la fecha'}</span></label><input type="date" id="ven${t}" value="${v.fecha}" onchange="fijarVence('${t}',this.value)"></div>`)(proximoVencimiento(t))}` : ''; }).join('')
     + sub('Ya están en un resumen', de('unido')) + sub('Pagados con otra tarjeta', de('otra')) + sub('De meses sin resumen cargado', de('viejo')));
   if (!buzon.actualizado) h += `<p class="muted" style="font-size:13px">Para que las compras nuevas se sumen solas, conectá la detección en <a href="#" onclick="irA('hoy');return false">Este mes</a>.</p>`;
   return h;
@@ -1414,7 +1443,7 @@ let linksTimer = null, linksEnviado = '', linksError = '', linksEnviando = null;
 const claveAzar = () => [...crypto.getRandomValues(new Uint8Array(20))].map(b => b.toString(16).padStart(2, '0')).join('');
 const linksCfg = () => state.links = { de: {}, ...(state.links || {}) };
 const linkDe = pid => { const l = state.links || {}; return l.id && l.base && l.de && l.de[pid] ? `${l.base}#${l.id}.${l.de[pid]}` : ''; };
-const vistaDe = pid => { const d = datosProx(mesBaseProx(), pid); return { nombre: nombre(pid), mes: mesNombre(d.k), total: d.total, tarjetas: d.tarjetas }; };
+const vistaDe = pid => { const d = datosProx(mesBaseProx(), pid); return { nombre: nombre(pid), mes: mesNombre(d.k), total: d.total, fechas: d.tarjetas.map(x => fechasTarjeta(x.t, d.k)).filter(Boolean), tarjetas: d.tarjetas }; };
 
 function programarLinks() {
   const l = state.links;
@@ -2530,7 +2559,7 @@ async function importar(file) {
     mes.gastos.push(item);
   }
   mes.resumenes[r.tarjeta] = {
-    archivo: file.name, cierre: r.cierre, vencimiento: r.vencimiento, proxCierre: r.proxCierre || null,
+    archivo: file.name, cierre: r.cierre, vencimiento: r.vencimiento, proxCierre: r.proxCierre || null, proxVencimiento: r.proxVencimiento || null,
     saldoPesos: r.saldoPesos, saldoUSD: r.saldoUSD, cargado: new Date().toISOString(), warnings: r.warnings
   };
   const unidos = heredarDetectados(r.tarjeta, key);
