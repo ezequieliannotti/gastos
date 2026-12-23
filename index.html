@@ -863,17 +863,17 @@ function proyeccion(k, pid = state.principal, clas = clasificarPagos()) {
     if (k0) for (const g of state.meses[k0].gastos) {
       if (g.tarjeta !== t || !g.cuota || !fracDe(g, pid)) continue;
       const [a, N] = g.cuota.split('/').map(Number), n = a + mesesEntre(k0, k);
-      if (n <= N) cuotas.push({ desc: g.desc + (g.nota ? ' · ' + g.nota : ''), monto: montoPesos(g, state.meses[k0]) * fracDe(g, pid), nota: `cuota ${n} de ${N}` + (g.cat ? ' · ' + g.cat : ''), abrir: `abrirDividir('${k0}','${g.id}')` });
+      if (n <= N) cuotas.push({ txt: `${fechaCorta(g.fecha)} ${g.desc} (cuota ${n}/${N})`, parte: fracDe(g, pid), desc: g.desc + (g.nota ? ' · ' + g.nota : ''), monto: montoPesos(g, state.meses[k0]) * fracDe(g, pid), nota: `cuota ${n} de ${N}` + (g.cat ? ' · ' + g.cat : ''), abrir: `abrirDividir('${k0}','${g.id}')` });
     }
     for (const c of pend) {
       const i = mesesEntre(c.mes, k);
       if (i < 0 || i >= c.cuotas || !fracDet(c, pid)) continue;
-      nuevos.push({ desc: (c.comercio || 'Pago') + (c.nota ? ' · ' + c.nota : ''), monto: pesosDet(c, c.montoCuota) * fracDet(c, pid), nota: fechaCorta(c.fecha) + (c.cuotas > 1 ? ` · cuota ${i + 1} de ${c.cuotas}` : '') + (c.cat ? ' · ' + c.cat : ''), fecha: c.fecha, abrir: `abrirPago('${c.id}')` });
+      nuevos.push({ txt: `${fechaCorta(c.fecha)} ${c.comercio || 'Pago'}${c.cuotas > 1 ? ` (cuota ${i + 1}/${c.cuotas})` : ''}`, parte: fracDet(c, pid), desc: (c.comercio || 'Pago') + (c.nota ? ' · ' + c.nota : ''), monto: pesosDet(c, c.montoCuota) * fracDet(c, pid), nota: fechaCorta(c.fecha) + (c.cuotas > 1 ? ` · cuota ${i + 1} de ${c.cuotas}` : '') + (c.cat ? ' · ' + c.cat : ''), fecha: c.fecha, abrir: `abrirPago('${c.id}')` });
     }
     const prox = k0 && mesesEntre(k0, k) === 1;
     const repetidos = repetidosTarjeta(t, pid)
       .filter(r => !prox || !nuevos.some(x => mismoComercio(x.desc, r.desc) && Math.abs(x.monto - r.monto) <= 0.2 * r.monto))   // already detected this month
-      .map(r => ({ ...r, nota: 'todos los meses' + (r.cat ? ' · ' + r.cat : ''), id: 'r-' + t + '-' + comercio(r.desc).replace(/[^\w]+/g, '_') })).map(r => ({ ...r, fuera: !!(state.proyNo || {})[r.id] }));
+      .map(r => ({ ...r, txt: r.desc + ' (todos los meses)', nota: 'todos los meses' + (r.cat ? ' · ' + r.cat : ''), id: 'r-' + t + '-' + comercio(r.desc).replace(/[^\w]+/g, '_') })).map(r => ({ ...r, fuera: !!(state.proyNo || {})[r.id] }));
     const s = a => a.reduce((x, y) => x + (y.fuera ? 0 : y.monto), 0);
     tarjetas.push({ t, real: false, cuotas, nuevos, repetidos, total: s(cuotas) + s(nuevos) + s(repetidos) });
   }
@@ -1218,10 +1218,32 @@ function renglon({ desc, meta, monto, abrir, id, fuera, tag }) {
   return `<div class="reng ${abrir ? 'toca' : ''}" ${abrir ? `role="button" tabindex="0" onclick="${abrir}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}"` : ''}>${cuerpo}</div>`;
 }
 // Total per person; tapping one filters the list (campo) when there is one.
-function cuadrosPersona(xs, campo) {
-  return `<div class="people compacta">${xs.map(({ p, total, filas }) => { const on = campo && ui[campo] === p.id; return `<div class="person ${p.id === state.principal ? 'me' : ''} ${on ? 'on' : ''}" ${campo ? `role="button" tabindex="0" aria-pressed="${!!on}" onclick="ui.${campo}='${on ? '' : p.id}';render()" onkeydown="if(event.key==='Enter'){this.click()}"` : 'style="cursor:default"'}>
-    <div class="nm"><span>${esc(p.nombre)}${p.id === state.principal ? ' (yo)' : ''}</span></div><div class="amt">${$0(total)}</div>
+function cuadrosPersona(xs, campo, mesCopia) {
+  return `<div class="people compacta">${xs.map(({ p, total, filas }) => { const on = campo && ui[campo] === p.id; return `<div class="person ${p.id === state.principal ? 'me' : ''} ${on ? 'on' : ''}" ${campo ? `role="button" tabindex="0" aria-pressed="${!!on}" onclick="ui.${campo}='${on ? '' : p.id}';render()" onkeydown="if(event.key==='Enter'&&event.target===this){this.click()}"` : 'style="cursor:default"'}>
+    <div class="nm"><span>${esc(p.nombre)}${p.id === state.principal ? ' (yo)' : ''}</span>${mesCopia && total > 0.5 ? `<span class="sp"></span><button class="small ghost" title="Copiar detalle para mandar" aria-label="Copiar detalle de ${esc(p.nombre)}" onclick="copiarProx('${mesCopia}','${p.id}',event)">${ic('copy')}</button>` : ''}</div><div class="amt">${$0(total)}</div>
     <div class="portj">${filas.map(([t, v]) => `<div>${t}<span>${$0(v)}</span></div>`).join('')}</div></div>`; }).join('')}</div>`;
+}
+// What someone is going to pay that month, to send it. Like the one in Movimientos: the notes and categories are the user's, so they stay out.
+function textoProx(k, pid) {
+  const { tarjetas, totTarj } = proyeccion(k, pid), xs = tarjetas.filter(x => Math.abs(x.total) >= 0.005), est = xs.some(x => !x.real);
+  let t = `Gastos de ${nombre(pid)} – ${mesNombre(k)}${est ? ' (estimado)' : ''}\n`;
+  for (const x of xs) {
+    t += `\n*${x.t.toUpperCase()}*${x.real ? '' : ' (todavía sin resumen)'}\n`;
+    const linea = (txt, monto, parte) => `• ${txt}: ${$(monto)}${parte < 0.999 ? ` (tu parte de ${$(monto / parte)})` : ''}\n`;
+    if (x.real) {
+      const mes = state.meses[k];
+      for (const g of mes.gastos.filter(g => g.tarjeta === x.t && fracDe(g, pid)).sort((a, b) => a.fecha.localeCompare(b.fecha))) t += linea(`${fechaCorta(g.fecha)} ${g.desc}${g.cuota ? ' (cuota ' + g.cuota + ')' : ''}`, montoPesos(g, mes) * fracDe(g, pid), fracDe(g, pid));
+    } else for (const [tit, g] of [['Compras nuevas', 'nuevos'], ['Cuotas que ya venían', 'cuotas'], ['Todos los meses', 'repetidos']]) {
+      const ys = x[g].filter(y => !y.fuera).sort((a, b) => (a.fecha || '').localeCompare(b.fecha || '') || b.monto - a.monto);
+      if (ys.length) t += `_${tit}_\n` + ys.map(y => linea(y.txt, y.monto, y.parte || 1)).join('');
+    }
+    t += `Subtotal ${x.t}: ${$(x.total)}\n`;
+  }
+  return t + `\n*TOTAL${est ? ' HASTA AHORA' : ''}: ${$(totTarj)}*`;
+}
+async function copiarProx(k, pid, ev) {
+  ev.stopPropagation();
+  await copiarTexto(textoProx(k, pid), pid);
 }
 function renderProx() {
   const clas = clasificarPagos(), de = s => clas.filter(c => c.sit === s);
@@ -1234,7 +1256,7 @@ function renderProx() {
   let h = navMes(k, 'proxMes') + `<div class="hero h3">
     ${cuadro(`Vas a pagar de tarjetas en ${mesN}`, p.totTarj, estimado ? 'tu parte, por ahora · sin impuestos' : 'tu parte, según el resumen', true)}
     ${p.tarjetas.map(x => { const c = !x.real && proximoCierre(x.t), otro = c && mesesEntre(ultimoResumen(x.t), k) === 1; return cuadro(`<span class="tag ${x.t.toLowerCase()}">${x.t}</span>`, x.total, x.real ? 'resumen cargado' : otro ? `estimado · ${c.fecha < hoyISO() ? 'cerró' : 'cierra'} ${c.de === 'estimado' ? 'cerca del' : 'el'} ${fechaCorta(c.fecha).slice(0, 5)}` : 'estimado'); }).join('')}</div>`;
-  if (porP.some(x => x.pr.totTarj > 0.5)) h += cuadrosPersona(porP.map(x => ({ p: x.p, total: x.pr.totTarj, filas: x.pr.tarjetas.filter(t => t.total > 0.5).map(t => [`<span class="tag ${t.t.toLowerCase()}">${t.t}</span>`, t.total]) })), 'proxPers');
+  if (porP.some(x => x.pr.totTarj > 0.5)) h += cuadrosPersona(porP.map(x => ({ p: x.p, total: x.pr.totTarj, filas: x.pr.tarjetas.filter(t => t.total > 0.5).map(t => [`<span class="tag ${t.t.toLowerCase()}">${t.t}</span>`, t.total]) })), 'proxPers', k);
   if (revisar.length) h += `<div class="card"><h2>Para revisar <span class="sub">${revisar.length} pago${revisar.length === 1 ? '' : 's'} que todavía no ${revisar.length === 1 ? 'se cuenta' : 'se cuentan'}</span></h2>${revisar.map(filaPago).join('')}</div>`;
 
   // one row per person and purchase: a shared purchase shows each one's part
@@ -2660,7 +2682,9 @@ function textoPersona(mk, pid) {
 }
 async function copiarPersona(mk, pid, ev) {
   ev.stopPropagation();
-  const t = textoPersona(mk, pid);
+  await copiarTexto(textoPersona(mk, pid), pid);
+}
+async function copiarTexto(t, pid) {
   try { await navigator.clipboard.writeText(t); }
   catch (e) {
     const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta);
