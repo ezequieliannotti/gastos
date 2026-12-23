@@ -703,10 +703,14 @@ function pagosDetectados() {
   for (const p of buzon.pagos) if (p && p.ult4 && p.titularNombre) { const q = personaDeAviso(p.titularNombre); if (q) deTarjeta[p.ult4] = q; }
   const ps = buzon.pagos.filter(p => p && /^[\w-]+$/.test(p.id) && /^\d{4}-\d{2}-\d{2}$/.test(p.fecha) && p.monto >= 0).map(p => {
     const a = aj[p.id] || {}, c = (p.ult4 && con[p.ult4]) || {};
-    const medio = a.medio || c.medio || p.medio || '';
+    let medio = a.medio || c.medio || p.medio || '', marca = p.tarjeta || '';
+    if (p.fuente === 'bbva' && !a.medio && !c.medio) {   // BBVA cards are Visa or Mastercard: if the mail was not clear, another payment with that card tells, or it is asked
+      if (medio === 'otra') medio = 'credito';
+      if (medio === 'credito' && !marca && p.ult4) marca = (buzon.pagos.find(q => q.ult4 === p.ult4 && q.medio === 'credito' && q.tarjeta) || {}).tarjeta || '';
+    }
     const nc = a.cuotas > 0 ? a.cuotas : p.cuotas;
     const d = { ...p, cuotas: nc > 1 ? nc : 1, cuotasMano: a.cuotas > 0, moneda: p.moneda || 'ARS', bruto: p.bruto || p.monto, medio,
-      tarjeta: a.medio ? a.tarjeta || '' : c.medio ? c.tarjeta || '' : p.tarjeta || '', no: !!a.no, ya: !!a.ya, sep: a.sep || [], contar: !!a.contar };
+      tarjeta: a.medio ? a.tarjeta || '' : c.medio ? c.tarjeta || '' : marca, no: !!a.no, ya: !!a.ya, sep: a.sep || [], contar: !!a.contar };
     // a bank mail that does not say whose card it was: asked once per card, never counted before the answer
     d.duenio = (persona(c.de) && c.de) || personaDeAviso(p.titularNombre) || (p.ult4 && deTarjeta[p.ult4]) || '';
     d.duda = ['duda', 'otro'].includes(p.titular) && a.mio !== true && !c.mio && !d.duenio && a.asig === undefined;
@@ -1181,7 +1185,7 @@ function filaPago(c) {
   if (c.por === 'titular') {
     extra = `<div class="mmeta bad">${c.titularNombre ? `La tarjeta está a nombre de ${esc(c.titularNombre)}. ¿Quién es?` : 'El aviso no dice de quién es la tarjeta.'}${c.ult4 ? ' Te lo pregunto una vez por tarjeta.' : ''}</div>`;
     acc = `<select aria-label="De quién es la tarjeta" onchange="deQuienEs('${id}',this.value)"><option value="">¿De quién es?</option>${personasOrden().map(p => `<option value="${p.id}">${esc(p.nombre)}${p.id === state.principal ? ' (yo)' : ''}</option>`).join('')}</select><button class="small ghost danger" onclick="ajustarPago('${id}',{no:true})">No contar</button>`;
-  } else if (c.sit === 'revisar' && c.por === 'medio') acc = `<select aria-label="Con qué pagaste" onchange="medioPago('${id}',this.value)">${op('', '¿Con qué pagaste?')}${op('credito|Visa', 'Visa crédito')}${op('credito|Mastercard', 'Mastercard crédito')}${op('cuenta', 'Débito o dinero en cuenta')}${op('otra', 'Otra tarjeta')}${op('no', 'No es un gasto')}</select>`;
+  } else if (c.sit === 'otra' || (c.sit === 'revisar' && c.por === 'medio')) acc = `<select aria-label="Con qué pagaste" onchange="medioPago('${id}',this.value)">${op('', c.sit === 'otra' ? 'Cambiar la tarjeta' : c.fuente === 'bbva' ? '¿Visa o Mastercard?' : '¿Con qué pagaste?')}${op('credito|Visa', 'Visa crédito')}${op('credito|Mastercard', 'Mastercard crédito')}${op('cuenta', 'Débito o dinero en cuenta')}${c.fuente === 'bbva' ? '' : op('otra', 'Otra tarjeta')}${op('no', 'No es un gasto')}</select>`;
   else if (c.sit === 'revisar') {
     extra = `<div class="mmeta bad">Tendría que estar en el resumen de ${mesNombre(c.mes)} y no lo encontré. ${esc(pistaFalta(c))}</div>`;
     acc = `<button class="small" onclick="ajustarPago('${id}',{ya:true})">Ya está en el resumen</button><button class="small ghost danger" onclick="ajustarPago('${id}',{no:true})">Descartar</button>`;
@@ -1565,7 +1569,7 @@ function textoMail(parte) {
   return sinHtml(html) || plano;
 }
 function sinHtml(h) {
-  return h.replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&#36;/g, '$').replace(/&amp;/g, '&')
+  return h.replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&(nbsp|zwnj|zwj|shy|ensp|emsp|#160|#8203|#847|#xa0);|[\u200b-\u200d\u034f\u00ad\ufeff]/gi, ' ').replace(/&#36;/g, '$').replace(/&amp;/g, '&')
     .replace(/&aacute;/g, 'á').replace(/&eacute;/g, 'é').replace(/&iacute;/g, 'í').replace(/&oacute;/g, 'ó').replace(/&uacute;/g, 'ú').replace(/&ntilde;/g, 'ñ').replace(/\s+/g, ' ').trim();
 }
 // 'mio', 'otro' (an additional card) or 'duda'. The greeting does not count: the bank greets the
@@ -1588,19 +1592,23 @@ function fuenteDe(de) {
 }
 // BBVA: "Pagaste con tarjeta de crédito [adicional] ... con la tarjeta de crédito Visa terminada en 1234[, a nombre de X].
 // 18/12/2026 COMERCIO ARS 1.234,00"
+function marcaDe(s) {   // '' when it names both or none: the page asks
+  var m = /master\s*card/i.test(s), v = /\bvisa\b/i.test(s);
+  return m && !v ? 'Mastercard' : v && !m ? 'Visa' : '';
+}
 function leerBBVA(t, ms) {
-  var c = t.match(/se realiz[oó] un (?:pago|consumo) con (?:la|tu) tarjeta de (cr[eé]dito|d[eé]bito)(?: adicional)?\s*([a-záéíóú]*)[^.]{0,20}?terminada en\s*(\d{4})(?:\s*,?\s*a nombre de\s+([^.]{3,60}))?/i);
+  var c = t.match(/se realiz[oó] un (?:pago|consumo) con (?:la|tu) tarjeta de (cr[eé]dito|d[eé]bito)(?: adicional)?\s*([a-záéíóú]*)[^.]{0,60}?terminada en\s*(\d{4})(?:\s*,?\s*a nombre de\s+([^.]{3,60}))?/i);
   if (!c) return null;
   var d = t.slice(c.index).match(/(\d{2})\/(\d{2})\/(\d{4})\s+(.{2,60}?)\s+(ARS|USD|U\$S|\$)\s*(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)/);
   if (!d) return null;
   var monto = parseFloat(d[6].replace(/\./g, '').replace(',', '.')), credito = /^cr/i.test(c[1]);
   if (!(monto > 0)) return null;
-  var marca = /master/i.test(c[2]) ? 'Mastercard' : /visa/i.test(c[2]) ? 'Visa' : '';
+  var marca = marcaDe(c[0]) || marcaDe(t);
   // whose card it is goes with the purchase; with no name in the mail the page asks, once per card
   var titular = /tarjeta de (cr[eé]dito|d[eé]bito) adicional/i.test(t) ? 'otro' : c[4] ? titularDe(c[4]) : 'duda';
   return {
     id: '', fuente: 'bbva', ts: new Date(ms).toISOString(), fecha: d[3] + '-' + d[2] + '-' + d[1], monto: monto, bruto: monto, moneda: /^U/.test(d[5]) ? 'USD' : 'ARS',
-    comercio: d[4].trim(), medio: credito ? (marca ? 'credito' : 'otra') : 'debito', tarjeta: credito ? marca : '', ult4: c[3],
+    comercio: d[4].trim(), medio: credito ? 'credito' : 'debito', tarjeta: credito ? marca : '', ult4: c[3],
     cuotas: 1, montoCuota: 0, tipo: 'compra', estado: 'aprobado', titular: titular, titularNombre: (c[4] || '').trim()
   };
 }
