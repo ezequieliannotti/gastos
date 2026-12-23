@@ -863,7 +863,7 @@ function proyeccion(k, pid = state.principal, clas = clasificarPagos()) {
     if (k0) for (const g of state.meses[k0].gastos) {
       if (g.tarjeta !== t || !g.cuota || !fracDe(g, pid)) continue;
       const [a, N] = g.cuota.split('/').map(Number), n = a + mesesEntre(k0, k);
-      if (n <= N) cuotas.push({ txt: `${fechaCorta(g.fecha)} ${g.desc} (cuota ${n}/${N})`, parte: fracDe(g, pid), desc: g.desc + (g.nota ? ' · ' + g.nota : ''), monto: montoPesos(g, state.meses[k0]) * fracDe(g, pid), nota: `cuota ${n} de ${N}` + (g.cat ? ' · ' + g.cat : ''), abrir: `abrirDividir('${k0}','${g.id}')` });
+      if (n <= N) cuotas.push({ txt: `${fechaCorta(g.fecha)} ${g.desc} (cuota ${n}/${N})`, parte: fracDe(g, pid), desc: g.desc + (g.nota ? ' · ' + g.nota : ''), monto: montoPesos(g, state.meses[k0]) * fracDe(g, pid), fecha: g.fecha, nota: `${fechaCorta(g.fecha)} · cuota ${n} de ${N}` + (g.cat ? ' · ' + g.cat : ''), abrir: `abrirDividir('${k0}','${g.id}')` });
     }
     for (const c of pend) {
       const i = mesesEntre(c.mes, k);
@@ -1073,6 +1073,7 @@ function abrirPago(id) {
     <label style="display:block;margin-top:10px">De quién es<select id="peQuien" style="${campo}">${personasOrden().map(p => `<option value="${p.id}" ${!mitad && c.asig === p.id ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}
       ${personasOrden().filter(p => p.id !== state.principal).map(p => `<option value="m|${p.id}" ${mitad === p.id ? 'selected' : ''}>Mitad con ${esc(p.nombre)}</option>`).join('')}</select></label>
     <label style="display:block;margin-top:10px">Categoría<select id="peCat" style="${campo}">${opcionesCat(c.cat)}</select></label>
+    ${c.medio === 'credito' && c.sit === 'pendiente' ? `<label style="display:block;margin-top:10px">Tarjeta${c.ult4 ? ` <span class="muted">· vale para todas las compras de la terminada en ${esc(c.ult4)}</span>` : ''}<select id="peTarj" style="${campo}">${ORDEN_TARJ.map(t => `<option ${c.tarjeta === t ? 'selected' : ''}>${t}</option>`).join('')}</select></label>` : ''}
     ${c.fuente === 'bbva' && c.medio === 'credito' ? `<label style="display:block;margin-top:10px">Cuotas <span class="muted">· el aviso del banco no lo dice</span><input type="number" id="peCuotas" min="1" max="48" inputmode="numeric" value="${c.cuotas}" style="${campo};font-size:16px"></label>` : ''}
     ${enCuenta ? `<label style="display:block;margin-top:10px">Dónde se suma en Ingresos y gastos${selectFila(c, `id="peFila" style="${campo}"`)}</label>` : `<p class="muted" style="font-size:12.5px;margin:10px 0 0">Cuando subas el resumen, todo esto pasa solo a ese gasto${c.cuotas > 1 ? ' y a sus próximas cuotas' : ''}.</p>`}
     <div class="toolbar" style="margin-top:12px"><span class="sp"></span><button onclick="document.getElementById('pedit').remove()">Cancelar</button><button class="primary" onclick="guardarPago('${esc(id)}')">Guardar</button></div>
@@ -1090,6 +1091,13 @@ function guardarPago(id) {
   if (sel && sel.value !== c.fila) { const f = recordarFila(id, sel.value); if (f === null) return; cambios.fila = f; }
   const cu = document.getElementById('peCuotas'), nCu = cu ? Math.round(+cu.value) : 0;
   if (nCu >= 1 && nCu <= 48 && nCu !== c.cuotas) cambios.cuotas = nCu;
+  const tj = document.getElementById('peTarj');
+  if (tj && tj.value && tj.value !== c.tarjeta) {
+    if (c.ult4) {   // the card number has one brand: what was answered before for its other purchases goes too
+      for (const q of buzon.pagos) { const a = q.ult4 === c.ult4 && (state.ajustesPagos || {})[q.id]; if (a) { delete a.medio; delete a.tarjeta; } }
+      state.tarjetasConocidas = state.tarjetasConocidas || {}; state.tarjetasConocidas[c.ult4] = { ...(state.tarjetasConocidas[c.ult4] || {}), medio: 'credito', tarjeta: tj.value };
+    } else Object.assign(cambios, { medio: 'credito', tarjeta: tj.value });
+  }
   const dest = document.getElementById('peDest');
   if (dest && c.dest) {
     const n = dest.value.trim().slice(0, 60);
@@ -1265,7 +1273,8 @@ function renderProx() {
   if (ui.proxTarj && !tarjs.includes(ui.proxTarj)) ui.proxTarj = '';
   const base2 = todos.filter(x => (!ui.proxPers || x.per.id === ui.proxPers) && (!ui.proxTarj || x.t === ui.proxTarj));
   const suma = xs => xs.reduce((a, x) => a + (x.fuera ? 0 : x.monto), 0), tipo = g => base2.filter(x => x.tipo === g);
-  const vis = (ui.proxTipo ? tipo(ui.proxTipo) : base2).slice().sort((a, b) => b.monto - a.monto);
+  const vis = (ui.proxTipo ? tipo(ui.proxTipo) : base2).slice()   // newest first; the ones of every month have no date yet: last
+    .sort((a, b) => (a.tipo === 'repetidos') - (b.tipo === 'repetidos') || (a.tipo === 'repetidos' ? 0 : b.fecha.localeCompare(a.fecha)) || b.monto - a.monto);
   if (todos.length) h += `<div class="card"><h2>Detalle de tarjetas <span class="sub">tocá una compra para editarla</span></h2>
     ${chips('proxTipo', [['', 'Todo', $0(suma(base2))], ['nuevos', 'Compras nuevas', $0(suma(tipo('nuevos')))], ['cuotas', 'Cuotas que ya venían', $0(suma(tipo('cuotas')))], ['repetidos', 'Todos los meses', $0(suma(tipo('repetidos')))]])}
     <div class="toolbar">
