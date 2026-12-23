@@ -220,6 +220,7 @@ td select.sincat { border-color: var(--border); border-style: dashed; }
 .person .nm { font-weight: 600; display: flex; align-items: center; gap: 8px; }
 .person .nm .sp { flex: 1; }
 .person .nm .ghost { padding: 4px; color: var(--muted); }
+.person .nm .conlink { color: var(--accent); }
 .person .nm .ic { width: 16px; height: 16px; }
 .person .nm .badge .ic { width: 13px; height: 13px; }
 .person .amt { font-size: 24px; font-weight: 650; margin-top: 4px; letter-spacing: -.015em; font-variant-numeric: tabular-nums; }
@@ -863,17 +864,17 @@ function proyeccion(k, pid = state.principal, clas = clasificarPagos()) {
     if (k0) for (const g of state.meses[k0].gastos) {
       if (g.tarjeta !== t || !g.cuota || !fracDe(g, pid)) continue;
       const [a, N] = g.cuota.split('/').map(Number), n = a + mesesEntre(k0, k);
-      if (n <= N) cuotas.push({ txt: `${fechaCorta(g.fecha)} ${g.desc} (cuota ${n}/${N})`, parte: fracDe(g, pid), desc: g.desc + (g.nota ? ' · ' + g.nota : ''), monto: montoPesos(g, state.meses[k0]) * fracDe(g, pid), fecha: g.fecha, nota: `${fechaCorta(g.fecha)} · cuota ${n} de ${N}` + (g.cat ? ' · ' + g.cat : ''), abrir: `abrirDividir('${k0}','${g.id}')` });
+      if (n <= N) cuotas.push({ d: g.desc, c: `cuota ${n}/${N}`, parte: fracDe(g, pid), desc: g.desc + (g.nota ? ' · ' + g.nota : ''), monto: montoPesos(g, state.meses[k0]) * fracDe(g, pid), fecha: g.fecha, nota: `${fechaCorta(g.fecha)} · cuota ${n} de ${N}` + (g.cat ? ' · ' + g.cat : ''), abrir: `abrirDividir('${k0}','${g.id}')` });
     }
     for (const c of pend) {
       const i = mesesEntre(c.mes, k);
       if (i < 0 || i >= c.cuotas || !fracDet(c, pid)) continue;
-      nuevos.push({ txt: `${fechaCorta(c.fecha)} ${c.comercio || 'Pago'}${c.cuotas > 1 ? ` (cuota ${i + 1}/${c.cuotas})` : ''}`, parte: fracDet(c, pid), desc: (c.comercio || 'Pago') + (c.nota ? ' · ' + c.nota : ''), monto: pesosDet(c, c.montoCuota) * fracDet(c, pid), nota: fechaCorta(c.fecha) + (c.cuotas > 1 ? ` · cuota ${i + 1} de ${c.cuotas}` : '') + (c.cat ? ' · ' + c.cat : ''), fecha: c.fecha, abrir: `abrirPago('${c.id}')` });
+      nuevos.push({ d: c.comercio || 'Pago', c: c.cuotas > 1 ? `cuota ${i + 1}/${c.cuotas}` : '', parte: fracDet(c, pid), desc: (c.comercio || 'Pago') + (c.nota ? ' · ' + c.nota : ''), monto: pesosDet(c, c.montoCuota) * fracDet(c, pid), nota: fechaCorta(c.fecha) + (c.cuotas > 1 ? ` · cuota ${i + 1} de ${c.cuotas}` : '') + (c.cat ? ' · ' + c.cat : ''), fecha: c.fecha, abrir: `abrirPago('${c.id}')` });
     }
     const prox = k0 && mesesEntre(k0, k) === 1;
     const repetidos = repetidosTarjeta(t, pid)
       .filter(r => !prox || !nuevos.some(x => mismoComercio(x.desc, r.desc) && Math.abs(x.monto - r.monto) <= 0.2 * r.monto))   // already detected this month
-      .map(r => ({ ...r, txt: r.desc + ' (todos los meses)', nota: 'todos los meses' + (r.cat ? ' · ' + r.cat : ''), id: 'r-' + t + '-' + comercio(r.desc).replace(/[^\w]+/g, '_') })).map(r => ({ ...r, fuera: !!(state.proyNo || {})[r.id] }));
+      .map(r => ({ ...r, nota: 'todos los meses' + (r.cat ? ' · ' + r.cat : ''), id: 'r-' + t + '-' + comercio(r.desc).replace(/[^\w]+/g, '_') })).map(r => ({ ...r, fuera: !!(state.proyNo || {})[r.id] }));
     const s = a => a.reduce((x, y) => x + (y.fuera ? 0 : y.monto), 0);
     tarjetas.push({ t, real: false, cuotas, nuevos, repetidos, total: s(cuotas) + s(nuevos) + s(repetidos) });
   }
@@ -1228,26 +1229,35 @@ function renglon({ desc, meta, monto, abrir, id, fuera, tag }) {
 // Total per person; tapping one filters the list (campo) when there is one.
 function cuadrosPersona(xs, campo, mesCopia) {
   return `<div class="people compacta">${xs.map(({ p, total, filas }) => { const on = campo && ui[campo] === p.id; return `<div class="person ${p.id === state.principal ? 'me' : ''} ${on ? 'on' : ''}" ${campo ? `role="button" tabindex="0" aria-pressed="${!!on}" onclick="ui.${campo}='${on ? '' : p.id}';render()" onkeydown="if(event.key==='Enter'&&event.target===this){this.click()}"` : 'style="cursor:default"'}>
-    <div class="nm"><span>${esc(p.nombre)}${p.id === state.principal ? ' (yo)' : ''}</span>${mesCopia && total > 0.5 ? `<span class="sp"></span><button class="small ghost" title="Copiar detalle para mandar" aria-label="Copiar detalle de ${esc(p.nombre)}" onclick="copiarProx('${mesCopia}','${p.id}',event)">${ic('copy')}</button>` : ''}</div><div class="amt">${$0(total)}</div>
+    <div class="nm"><span>${esc(p.nombre)}${p.id === state.principal ? ' (yo)' : ''}</span>${mesCopia && total > 0.5 ? `<span class="sp"></span><button class="small ghost" title="Copiar detalle para mandar" aria-label="Copiar detalle de ${esc(p.nombre)}" onclick="copiarProx('${mesCopia}','${p.id}',event)">${ic('copy')}</button>${p.id === state.principal ? '' : `<button class="small ghost ${linkDe(p.id) ? 'conlink' : ''}" title="${linkDe(p.id) ? 'Ver el link' : 'Compartir un link'}" aria-label="Compartir link con ${esc(p.nombre)}" onclick="abrirLink('${p.id}',event)">${ic('link')}</button>`}` : ''}</div><div class="amt">${$0(total)}</div>
     <div class="portj">${filas.map(([t, v]) => `<div>${t}<span>${$0(v)}</span></div>`).join('')}</div></div>`; }).join('')}</div>`;
 }
-// What someone is going to pay that month, to send it. Like the one in Movimientos: the notes and categories are the user's, so they stay out.
+// What someone is going to pay that month, to send it: copied as text, or in their link. Like the one in Movimientos:
+// the notes and categories are the user's, so they stay out. xs: {f: date, d: shop, c: installment, m: their part, p: fraction}
+function datosProx(k, pid) {
+  const { tarjetas, totTarj } = proyeccion(k, pid), r = n => Math.round(n * 100) / 100;
+  return { k, total: r(totTarj), tarjetas: tarjetas.filter(x => Math.abs(x.total) >= 0.005).map(x => {
+    const mes = state.meses[k], porFecha = (a, b) => a.f.localeCompare(b.f) || b.m - a.m;
+    const grupos = x.real
+      ? [{ tit: '', xs: mes.gastos.filter(g => g.tarjeta === x.t && fracDe(g, pid)).map(g => ({ f: g.fecha || '', d: g.desc, c: g.cuota ? 'cuota ' + g.cuota : '', m: r(montoPesos(g, mes) * fracDe(g, pid)), p: fracDe(g, pid) })).sort(porFecha) }]
+      : [['Compras nuevas', 'nuevos'], ['Cuotas que ya venían', 'cuotas'], ['Todos los meses', 'repetidos']].map(([tit, g]) => ({ tit, xs: x[g].filter(y => !y.fuera).map(y => ({ f: g === 'repetidos' ? '' : y.fecha || '', d: y.d || y.desc, c: y.c || '', m: r(y.monto), p: y.parte || 1 })).sort(porFecha) })).filter(g => g.xs.length);
+    return { t: x.t, real: x.real, total: r(x.total), grupos };
+  }) };
+}
 function textoProx(k, pid) {
-  const { tarjetas, totTarj } = proyeccion(k, pid), xs = tarjetas.filter(x => Math.abs(x.total) >= 0.005), est = xs.some(x => !x.real);
+  const d = datosProx(k, pid), est = d.tarjetas.some(x => !x.real);
   let t = `Gastos de ${nombre(pid)} – ${mesNombre(k)}${est ? ' (estimado)' : ''}\n`;
-  for (const x of xs) {
+  for (const x of d.tarjetas) {
     t += `\n*${x.t.toUpperCase()}*${x.real ? '' : ' (todavía sin resumen)'}\n`;
-    const linea = (txt, monto, parte) => `• ${txt}: ${$(monto)}${parte < 0.999 ? ` (tu parte de ${$(monto / parte)})` : ''}\n`;
-    if (x.real) {
-      const mes = state.meses[k];
-      for (const g of mes.gastos.filter(g => g.tarjeta === x.t && fracDe(g, pid)).sort((a, b) => a.fecha.localeCompare(b.fecha))) t += linea(`${fechaCorta(g.fecha)} ${g.desc}${g.cuota ? ' (cuota ' + g.cuota + ')' : ''}`, montoPesos(g, mes) * fracDe(g, pid), fracDe(g, pid));
-    } else for (const [tit, g] of [['Compras nuevas', 'nuevos'], ['Cuotas que ya venían', 'cuotas'], ['Todos los meses', 'repetidos']]) {
-      const ys = x[g].filter(y => !y.fuera).sort((a, b) => (a.fecha || '').localeCompare(b.fecha || '') || b.monto - a.monto);
-      if (ys.length) t += `_${tit}_\n` + ys.map(y => linea(y.txt, y.monto, y.parte || 1)).join('');
-    }
+    for (const g of x.grupos) t += (g.tit ? `_${g.tit}_\n` : '') + g.xs.map(y => `• ${y.f ? fechaCorta(y.f) + ' ' : ''}${y.d}${y.c ? ` (${y.c})` : ''}: ${$(y.m)}${y.p < 0.999 ? ` (tu parte de ${$(y.m / y.p)})` : ''}\n`).join('');
     t += `Subtotal ${x.t}: ${$(x.total)}\n`;
   }
-  return t + `\n*TOTAL${est ? ' HASTA AHORA' : ''}: ${$(totTarj)}*`;
+  return t + `\n*TOTAL${est ? ' HASTA AHORA' : ''}: ${$(d.total)}*`;
+}
+// The first month with a card statement still to come
+function mesBaseProx() {
+  const ults = ORDEN_TARJ.map(ultimoResumen).filter(Boolean).sort();
+  return ults.length ? sumarMes(ults[0], 1) : sumarMes(mesHoy(), 1);
 }
 async function copiarProx(k, pid, ev) {
   ev.stopPropagation();
@@ -1255,8 +1265,7 @@ async function copiarProx(k, pid, ev) {
 }
 function renderProx() {
   const clas = clasificarPagos(), de = s => clas.filter(c => c.sit === s);
-  const ults = ORDEN_TARJ.map(ultimoResumen).filter(Boolean).sort(), base = ults.length ? sumarMes(ults[0], 1) : sumarMes(mesHoy(), 1);
-  const k = ui.proxMes || base, p = proyeccion(k, state.principal, clas), mesN = mesNombre(k).split(' ')[0].toLowerCase(), yo = state.principal;
+  const k = ui.proxMes || mesBaseProx(), p = proyeccion(k, state.principal, clas), mesN = mesNombre(k).split(' ')[0].toLowerCase(), yo = state.principal;
   const revisar = de('revisar'), porP = personasOrden().map(x => ({ p: x, pr: x.id === yo ? p : proyeccion(k, x.id, clas) })).filter(x => x.p.id === yo || x.pr.totTarj > 0.5);
   if (ui.proxPers === undefined) ui.proxPers = yo;   // starts with mine, like the totals above; '' is everybody
   if (ui.proxPers && !porP.some(x => x.p.id === ui.proxPers)) ui.proxPers = '';
@@ -1369,6 +1378,147 @@ async function copiarLector(cual) {
   try { await navigator.clipboard.writeText(t); toast('📋 Copiado: pegalo en el editor de Google'); }
   catch (e) { toast('❌ El navegador no me dejó copiar'); }
 }
+
+// ===== LINKS PARA COMPARTIR =====
+// Each person can get a secret link to a read-only page (ver.html) with only their next month. The figures are sent
+// to a second Apps Script of the user (links.gs) that has no access to mails, Drive or payments.
+// state.links = { id: deployment, clave, base: address of ver.html, de: {person: key of the link}, sucio: a change not sent yet }
+let linksTimer = null, linksEnviado = '', linksError = '', linksEnviando = null;
+const claveAzar = () => [...crypto.getRandomValues(new Uint8Array(20))].map(b => b.toString(16).padStart(2, '0')).join('');
+const linksCfg = () => state.links = { de: {}, ...(state.links || {}) };
+const linkDe = pid => { const l = state.links || {}; return l.id && l.base && l.de && l.de[pid] ? `${l.base}#${l.id}.${l.de[pid]}` : ''; };
+const vistaDe = pid => { const d = datosProx(mesBaseProx(), pid); return { nombre: nombre(pid), mes: mesNombre(d.k), total: d.total, tarjetas: d.tarjetas }; };
+
+function programarLinks() {
+  const l = state.links;
+  if (!l || !l.id || (!l.sucio && !Object.keys(l.de || {}).length)) return;
+  clearTimeout(linksTimer); linksTimer = setTimeout(() => publicarLinks().catch(() => {}), 4000);
+}
+async function mandarLinks(id, clave, links) {
+  let r;
+  // text/plain: Google's web apps do not answer the browser's previous check that other types need
+  try { r = await (await fetch(`https://script.google.com/macros/s/${id}/exec`, { method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ clave, links }) })).json(); }
+  catch (e) { throw new Error('Google no respondió. Revisá que en "Quién tiene acceso" diga Cualquier usuario, y tu conexión.'); }
+  if (!r || !r.ok) throw new Error(r && r.error === 'clave' ? 'La clave no coincide: volvé a copiar el programa, pegalo y creá una nueva versión de la implementación.' : 'El programa de Google no aceptó los datos.');
+}
+// One at a time: an older sending can never arrive after a newer one
+async function publicarLinks(ya) {   // ya: the user is waiting, not sending is an error
+  while (linksEnviando) await linksEnviando.catch(() => {});
+  const l = state.links;
+  if (!l || !l.id) return;
+  if (drive.estado !== 'ok') { if (ya) throw new Error('Se cortó la conexión con Drive: tocá Sincronizar Drive y probá de nuevo.'); return; }   // this device may have old data
+  if (driveOcupado && !ya) return programarLinks();
+  const vistas = {};
+  for (const [pid, k] of Object.entries(l.de || {})) if (persona(pid)) vistas[k] = vistaDe(pid);
+  const s = JSON.stringify(vistas);
+  if (s === linksEnviado && !l.sucio) return;
+  const ahora = new Date().toISOString();
+  for (const k in vistas) vistas[k].actualizado = ahora;
+  linksEnviando = mandarLinks(l.id, l.clave, vistas);
+  try { await linksEnviando; linksEnviado = s; linksError = ''; if (l.sucio && JSON.stringify(Object.values(l.de).sort()) === JSON.stringify(Object.keys(vistas).sort())) { delete l.sucio; save(); } }
+  catch (e) { linksError = e.message; throw e; }
+  finally { linksEnviando = null; }
+}
+
+function abrirLink(pid, ev) {
+  if (ev) ev.stopPropagation();
+  if (drive.estado !== 'ok') { toast('Primero tocá Google Drive, arriba a la derecha, para trabajar con lo último.'); return; }
+  document.getElementById('linkm')?.remove();
+  const l = linksCfg(), bg = document.createElement('div'); bg.className = 'modal-bg'; bg.id = 'linkm';
+  bg.onclick = e => { if (e.target === bg) bg.remove(); };
+  if (location.protocol === 'https:') l.base = new URL('ver.html', location.origin + location.pathname).href;
+  if (!l.clave) { l.clave = claveAzar(); save(); }
+  const n = esc(nombre(pid)), link = linkDe(pid), cerrar = `<button onclick="document.getElementById('linkm').remove()">Cerrar</button>`;
+  bg.innerHTML = `<div class="modal" role="dialog" aria-label="Compartir con ${n}" style="max-width:520px"><h3>Compartir con ${n}</h3>${!l.id ? `
+    <p class="muted">Falta un paso por única vez, desde la compu. Es un programa aparte: no puede leer tus mails ni tu Drive, solo guarda lo que esta página le manda para mostrar.</p>
+    <ol class="pasos">
+      <li>Entrá a <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a>: se abre un proyecto nuevo. Ponele de nombre <b>links gastos</b>. No uses "mis gastos".</li>
+      <li>Borrá lo que aparece, pegá esto y guardá.<br><button class="small" onclick="copiarProgramaLinks()">Copiar el programa</button></li>
+      <li>Tocá <b>Implementar → Nueva implementación</b>. En la ruedita elegí <b>Aplicación web</b>. En "Ejecutar como" dejá <b>Yo</b>. En "Quién tiene acceso" elegí <b>Cualquier usuario</b> (no la que dice "con cuenta de Google"). Tocá <b>Implementar</b>.</li>
+      <li>Copiá la <b>URL de la aplicación web</b> y pegala acá:<input type="text" inputmode="url" id="linkUrl" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec" style="width:100%;margin-top:6px;font-size:16px"></li>
+    </ol><p class="bad" id="linkErr" role="alert"></p>
+    <div class="toolbar"><span class="sp"></span>${cerrar}<button class="primary" id="linkBtn" onclick="conectarLinks('${pid}')">Conectar</button></div>`
+  : !link ? `<p>Con el link, ${n} ve <b>solo sus gastos</b> del próximo mes: el total, cada tarjeta y el detalle. No ve lo de los demás, ni tus notas, ni puede cambiar nada.</p>
+    <p class="muted">Cualquiera que tenga el link puede verlo. Lo podés anular cuando quieras.</p>${l.base ? '' : '<p class="bad">Abrí la página desde internet para crear el primer link.</p>'}<p class="bad" id="linkErr" role="alert"></p>
+    <div class="toolbar"><span class="sp"></span>${cerrar}<button class="primary" id="linkBtn" ${l.base ? '' : 'disabled'} onclick="crearLink('${pid}')">Crear el link</button></div>`
+  : `<p class="muted">Mandáselo una sola vez: siempre muestra lo último. Se actualiza cuando vos abrís esta página.</p>
+    <input type="text" readonly aria-label="Link de ${n}" value="${esc(link)}" onclick="this.select()" style="width:100%">
+    <p class="bad" id="linkErr" role="alert">${esc(linksError)}</p>
+    <div class="toolbar"><button class="danger" id="linkAnular" onclick="anularLink('${pid}')">Anular link</button><span class="sp"></span>${cerrar}<a class="small" href="${esc(link)}" target="_blank" rel="noopener">Ver cómo queda</a><button class="primary" onclick="mandarLink('${pid}')">Mandar link</button></div>`}</div>`;
+  document.body.appendChild(bg);
+}
+const linkOcupado = si => { const b = document.getElementById('linkBtn') || document.getElementById('linkAnular'); if (b) b.disabled = si; };
+const linkFalla = t => { const p = document.getElementById('linkErr'); if (p) p.textContent = t; else toast('❌ ' + t); };
+async function copiarProgramaLinks() {
+  try { await navigator.clipboard.writeText(document.getElementById('linksGs').textContent.trim().replace('__CLAVE__', linksCfg().clave)); toast('📋 Copiado: pegalo en el proyecto nuevo de Google'); }
+  catch (e) { toast('❌ El navegador no me dejó copiar'); }
+}
+async function conectarLinks(pid) {
+  const m = /^https:\/\/script\.google\.com\/macros\/s\/([\w-]{20,200})\/exec\/?$/.exec(document.getElementById('linkUrl').value.trim());
+  if (!m) return linkFalla('Esa no es la dirección. Tiene que empezar con https://script.google.com/macros/s/ y terminar en /exec');
+  linkOcupado(true); linkFalla('');
+  try { await mandarLinks(m[1], linksCfg().clave, {}); linksCfg().id = m[1]; save(); toast('✓ Conectado'); abrirLink(pid); }
+  catch (e) { linkOcupado(false); linkFalla(e.message); }
+}
+async function crearLink(pid) {
+  const l = linksCfg();
+  linkOcupado(true); l.de[pid] = claveAzar(); l.sucio = true;
+  try { while (driveOcupado) await new Promise(r => setTimeout(r, 300)); await publicarLinks(true); save(); render(); abrirLink(pid); }
+  catch (e) { delete l.de[pid]; save(); linkOcupado(false); linkFalla(e.message); }
+}
+async function anularLink(pid) {
+  if (!confirm(`¿Anular el link de ${nombre(pid)}? El que ya mandaste deja de funcionar.`)) return;
+  const l = linksCfg();
+  linkOcupado(true); delete l.de[pid]; l.sucio = true;
+  try {
+    while (driveOcupado) await new Promise(r => setTimeout(r, 300));
+    await publicarLinks(true); save(); document.getElementById('linkm')?.remove(); render(); toast(`✓ Anulado: el link de ${nombre(pid)} ya no funciona`);
+  } catch (e) { save(); render(); linkFalla('Todavía NO se pudo anular: ' + e.message + ' Lo vuelvo a intentar solo mientras tengas la página abierta.'); }
+}
+async function mandarLink(pid) {
+  const url = linkDe(pid);
+  if (navigator.share && esCelu()) { try { await navigator.share({ title: 'Tus gastos del próximo mes', url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  try { await navigator.clipboard.writeText(url); toast(`📋 Copié el link de ${nombre(pid)}. Pegalo en WhatsApp.`); } catch (e) { toast('❌ No pude copiarlo: seleccionalo y copialo a mano'); }
+}
+
+</script>
+<script type="text/plain" id="linksGs">
+// "Links para compartir" de Gastos de Tarjetas.
+// Muestra a cada persona, con su link secreto, solo su próximo mes. Es un programa aparte a propósito:
+// no lee tus mails, tu Drive ni Mercado Pago. Solo guarda lo que tu página le manda.
+var CLAVE = '__CLAVE__';   // con esta clave tu página puede actualizar los links: no la compartas
+
+function doGet(e) {
+  var k = String((e && e.parameter && e.parameter.k) || '');
+  if (!/^[0-9a-f]{40}$/.test(k)) return responder_({ ok: false });
+  var links = leer_();
+  return responder_(Object.prototype.hasOwnProperty.call(links, k) ? { ok: true, datos: links[k] } : { ok: false });
+}
+// The page always sends every active link: the ones that are missing stop working.
+function doPost(e) {
+  try {
+    var txt = (e && e.postData && e.postData.contents) || '';
+    if (txt.length > 400000) return responder_({ ok: false, error: 'tamaño' });
+    var d = JSON.parse(txt);
+    if (!/^[0-9a-f]{40}$/.test(CLAVE) || d.clave !== CLAVE) return responder_({ ok: false, error: 'clave' });
+    if (!d.links || typeof d.links !== 'object') return responder_({ ok: false, error: 'datos' });
+    guardar_(d.links);
+    return responder_({ ok: true });
+  } catch (err) { return responder_({ ok: false, error: 'datos' }); }
+}
+// A property holds up to 9 KB: the text goes in pieces.
+function guardar_(links) {
+  var s = JSON.stringify(links), p = {}, n = 0;
+  for (var i = 0; i < s.length; i += 2800) p['d' + n++] = s.slice(i, i + 2800);
+  p.n = String(n);
+  PropertiesService.getScriptProperties().setProperties(p, true);
+}
+function leer_() {
+  var p = PropertiesService.getScriptProperties().getProperties(), s = '';
+  for (var i = 0; i < Number(p.n || 0); i++) s += p['d' + i] || '';
+  try { return s ? JSON.parse(s) : {}; } catch (e) { return {}; }
+}
+function responder_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 
 </script>
 <script type="text/plain" id="lectorGs">
@@ -1982,7 +2132,7 @@ async function sincronizarDrive() {
   } catch (e) {
     if (e.message !== 'auth' && e.message !== 'cambios') { console.warn(e); toast('⚠ No pude sincronizar con Drive: ' + e.message, 7000); }
   }
-  driveOcupado = false; renderDrive();
+  driveOcupado = false; renderDrive(); programarLinks();
   if (drivePendiente) { drivePendiente = false; sincronizarDrive(); }
 }
 let driveTimer;
@@ -2143,6 +2293,7 @@ const ICONOS = {
   save: '<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h7V3M8 21v-7h8v7"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   moon: '<path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/>',
+  link: '<path d="M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.700-5.700l-1.500 1.500M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.700 5.700l1.500-1.500"/>',
   copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/>', pencil: '<path d="M4 20l1-4L16 5l3 3L8 19z"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
   note: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>',
@@ -2728,6 +2879,7 @@ function render() {
   if (ui.tab === 'presu') dibujarPresu();
   if (ui.tab === 'viajes') dibujarViajes();
   if (ui.tab === 'mov') dibujarMov();
+  programarLinks();
   if (foco) { const el = main.querySelector(`[data-focus="${foco}"]`); if (el) { el.focus(); if (el.select) el.select(); } }
 }
 function bannerArchivo() {

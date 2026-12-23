@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Próximo mes</title>
+<meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'">
+<style>
+:root { color-scheme: dark; --bg:#0b0c10; --surface:#15161c; --border:#272933; --text:#f2f3f7; --muted:#a0a5b5; --accent:#a99dff; --visa-bg:#1d2a4a; --visa:#a9c2ff; --master-bg:#3a2616; --master:#ffb27d; }
+@media (prefers-color-scheme: light) { :root { color-scheme: light; --bg:#f4f5f8; --surface:#fff; --border:#e3e5eb; --text:#171a23; --muted:#5d6474; --accent:#5546d6; --visa-bg:#e6edfd; --visa:#1d3fa0; --master-bg:#fdeee3; --master:#974209; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+main { max-width: 620px; margin: 0 auto; padding: 22px 16px 48px; }
+h1 { font-size: 21px; margin: 0; letter-spacing: -.015em; } h2 { font-size: 13.5px; margin: 16px 0 2px; color: var(--muted); font-weight: 600; }
+.muted { color: var(--muted); font-size: 13.5px; } p { margin: 4px 0; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 16px; margin-top: 14px; }
+.total { border-color: var(--accent); } .grande { font-size: 32px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.fila { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--border); }
+.fila b { white-space: nowrap; font-variant-numeric: tabular-nums; } .fila div { min-width: 0; overflow-wrap: anywhere; }
+.cab { display: flex; justify-content: space-between; align-items: center; } .cab b { font-size: 18px; }
+.tag { border-radius: 99px; padding: 2px 10px; font-size: 12.5px; font-weight: 600; } .visa { background: var(--visa-bg); color: var(--visa); } .mastercard { background: var(--master-bg); color: var(--master); }
+</style></head><body><main id="m"><p class="muted">Cargando…</p></main>
+<script>
+// Read only. The link carries, after the #, where the data is and the secret key: that part never reaches the site.
+const plata = n => '$ ' + new Intl.NumberFormat('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
+const el = (tag, cls, ...hijos) => { const x = document.createElement(tag); if (cls) x.className = cls; x.append(...hijos); return x; };
+const fecha = f => f ? f.slice(8, 10) + '/' + f.slice(5, 7) + '/' + f.slice(2, 4) : '';
+function pintar(d) {
+  const m = document.getElementById('m'), est = d.tarjetas.some(t => !t.real), act = new Date(d.actualizado);
+  document.title = d.nombre + ' · ' + d.mes;
+  m.replaceChildren(el('h1', '', d.nombre + ' · ' + d.mes),
+    el('p', 'muted', 'Actualizado el ' + act.toLocaleString('es-AR', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })),
+    el('div', 'card total', el('div', 'muted', est ? 'Total hasta ahora' : 'Total'), el('div', 'grande', plata(d.total)), el('div', 'muted', est ? 'Estimado: puede cambiar cuando llegue el resumen.' : 'Según el resumen.')));
+  for (const t of d.tarjetas) {
+    const c = el('div', 'card', el('div', 'cab', el('span', 'tag ' + (t.t === 'Visa' ? 'visa' : 'mastercard'), t.t), el('b', '', plata(t.total))));
+    c.append(el('p', 'muted', t.real ? 'Según el resumen' : 'Todavía sin resumen'));
+    for (const g of t.grupos) {
+      if (g.tit) c.append(el('h2', '', g.tit));
+      for (const x of g.xs.slice().sort((a, b) => (b.f || '').localeCompare(a.f || '') || b.m - a.m)) {
+        const meta = [fecha(x.f), x.c, x.p < 0.999 ? 'tu parte de ' + plata(x.m / x.p) : ''].filter(Boolean).join(' · ');
+        c.append(el('div', 'fila', el('div', '', el('div', '', x.d), el('div', 'muted', meta)), el('b', '', plata(x.m))));
+      }
+    }
+    m.append(c);
+  }
+  if (!d.tarjetas.length) m.append(el('p', 'muted', 'Todavía no hay gastos para este mes.'));
+}
+function aviso(t) { document.getElementById('m').replaceChildren(el('h1', '', 'Próximo mes'), el('div', 'card', t)); }
+async function cargar() {
+  const h = /^#([\w-]{20,200})\.([0-9a-f]{40})$/.exec(location.hash);
+  if (!h) return aviso('El link está incompleto. Pedí que te lo manden de nuevo.');
+  try {
+    const r = await (await fetch('https://script.google.com/macros/s/' + h[1] + '/exec?k=' + h[2], { credentials: 'omit', cache: 'no-store' })).json();
+    if (r.ok) pintar(r.datos); else aviso('Este link ya no funciona. Pedí uno nuevo a quien te lo mandó.');
+  } catch (e) { aviso('No pude cargar los datos. Revisá tu conexión y volvé a abrir el link.'); }
+}
+addEventListener('hashchange', cargar); cargar();
+</script></body></html>
