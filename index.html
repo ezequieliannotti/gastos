@@ -951,9 +951,9 @@ function claveDest(p) {
   return c && c !== 'Transferencia' && !/^varios$/i.test(c) && !GENERICOS.includes(c) ? 'com:' + c : '';
 }
 // Remembers the row for that destination and gives its id back; null when the user cancels a new one.
-function recordarFila(id, filaId) {
+function recordarFila(id, filaId, nombreNueva) {
   if (filaId === '_nueva') {   // a row that is not in Ingresos y gastos yet: made right here
-    const n = prompt('Nombre de la nueva fila de gastos (por ejemplo: Verdulería, Alquiler, Ayuda a mamá):');
+    const n = nombreNueva !== undefined ? nombreNueva : prompt('Nombre de la nueva fila de gastos (por ejemplo: Verdulería, Alquiler, Ayuda a mamá):');
     if (!n || !n.trim()) return null;
     const nom = n.trim(), ya = state.presu.filas.find(f => !f.auto && f.tipo === 'gasto' && f.nombre.toLowerCase() === nom.toLowerCase());
     const c = clasificarPagos().find(x => x.id === id);
@@ -1096,6 +1096,7 @@ function abrirPago(id) {
   const bg = document.createElement('div'); bg.className = 'modal-bg'; bg.id = 'pedit';
   bg.onclick = e => { if (e.target === bg) bg.remove(); };
   const campo = 'width:100%;margin-top:4px';
+  const nueva = (sel, txt) => `<input type="text" id="${sel}Nueva" hidden maxlength="60" autocomplete="off" aria-label="${txt}" placeholder="${txt}" style="${campo};margin-top:6px;font-size:16px">`;
   bg.innerHTML = `<div class="modal" style="max-width:440px" role="dialog" aria-label="Editar compra">
     <h3>${esc(c.comercio || 'Pago sin nombre')}</h3><div class="muted">${fechaCorta(c.fecha)} · ${$(c.monto)}${c.cuotas > 1 ? ` · ${c.cuotas} cuotas de ${$(c.montoCuota)}` : ''}${c.tarjeta ? ' · ' + c.tarjeta : ''}</div>
     ${c.tipo === 'transferencia' && c.dest ? `<label style="display:block;margin-top:14px">A quién le transferiste<input type="text" id="peDest" maxlength="60" autocomplete="off" value="${esc((state.nombresDest || {})[c.dest] || '')}" placeholder="${esc(aliasCorto(c.destNombre) || 'Ej: Verdulero')}" style="${campo};font-size:16px"></label>
@@ -1103,23 +1104,33 @@ function abrirPago(id) {
     <label style="display:block;margin-top:14px">¿Qué es?<textarea id="peNota" rows="2" placeholder="Ej: notebook de Juan, ya me dio la plata" style="${campo};font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);color:var(--text)">${esc(c.nota)}</textarea></label>
     <label style="display:block;margin-top:10px">De quién es<select id="peQuien" style="${campo}">${personasOrden().map(p => `<option value="${p.id}" ${!mitad && c.asig === p.id ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}
       ${personasOrden().filter(p => p.id !== state.principal).map(p => `<option value="m|${p.id}" ${mitad === p.id ? 'selected' : ''}>Mitad con ${esc(p.nombre)}</option>`).join('')}</select></label>
-    <label style="display:block;margin-top:10px">Categoría<select id="peCat" style="${campo}">${opcionesCat(c.cat)}</select></label>
+    <label style="display:block;margin-top:10px">Categoría<select id="peCat" style="${campo}" onchange="campoNuevo(this)">${opcionesCat(c.cat)}</select></label>${nueva('peCat', 'Nombre de la nueva categoría')}
     ${c.medio === 'credito' && c.sit === 'pendiente' ? `<label style="display:block;margin-top:10px">Tarjeta${c.ult4 ? ` <span class="muted">· vale para todas las compras de la terminada en ${esc(c.ult4)}</span>` : ''}<select id="peTarj" style="${campo}">${ORDEN_TARJ.map(t => `<option ${c.tarjeta === t ? 'selected' : ''}>${t}</option>`).join('')}</select></label>` : ''}
     ${c.fuente === 'bbva' && c.medio === 'credito' ? `<label style="display:block;margin-top:10px">Cuotas <span class="muted">· el aviso del banco no lo dice</span><input type="number" id="peCuotas" min="1" max="48" inputmode="numeric" value="${c.cuotas}" style="${campo};font-size:16px"></label>` : ''}
-    ${enCuenta ? `<label style="display:block;margin-top:10px">Dónde se suma en Ingresos y gastos${selectFila(c, `id="peFila" style="${campo}"`)}</label>` : `<p class="muted" style="font-size:12.5px;margin:10px 0 0">Cuando subas el resumen, todo esto pasa solo a ese gasto${c.cuotas > 1 ? ' y a sus próximas cuotas' : ''}.</p>`}
+    ${enCuenta ? `<label style="display:block;margin-top:10px">Dónde se suma en Ingresos y gastos${selectFila(c, `id="peFila" style="${campo}" onchange="campoNuevo(this)"`)}</label>${nueva('peFila', 'Nombre de la nueva fila, por ejemplo: Verdulería')}` : `<p class="muted" style="font-size:12.5px;margin:10px 0 0">Cuando subas el resumen, todo esto pasa solo a ese gasto${c.cuotas > 1 ? ' y a sus próximas cuotas' : ''}.</p>`}
     <div class="toolbar" style="margin-top:12px"><span class="sp"></span><button onclick="document.getElementById('pedit').remove()">Cancelar</button><button class="primary" onclick="guardarPago('${esc(id)}')">Guardar</button></div>
     <button class="small ghost danger" style="margin-top:8px" onclick="document.getElementById('pedit').remove();ajustarPago('${esc(id)}',{no:true})">No es un gasto: descartarlo</button>${c.peaje ? `<button class="small ghost" style="margin-top:8px" onclick="document.getElementById('pedit').remove();ajustarPago('${esc(id)}',{peaje:false})">No es peaje</button>` : ''}</div>`;
   document.body.appendChild(bg);
 }
+// "+ Nueva…" in a list of the dialog: the name is written right below it
+function campoNuevo(sel) {
+  const i = document.getElementById(sel.id + 'Nueva');
+  i.hidden = sel.value !== '_nueva';
+  if (!i.hidden) i.focus();
+}
 function guardarPago(id) {
+  for (const s of ['peCat', 'peFila']) {   // checked before saving anything
+    const e = document.getElementById(s), i = e && e.value === '_nueva' && document.getElementById(s + 'Nueva');
+    if (i && !i.value.trim()) { toast('Escribí el nombre, o elegí otra opción de la lista'); i.focus(); return; }
+  }
   let cat = document.getElementById('peCat').value;
-  if (cat === '_nueva') { cat = pedirCategoria(); if (cat === null) return; }
+  if (cat === '_nueva') cat = crearCategoria(document.getElementById('peCatNueva').value);
   const v = document.getElementById('peQuien').value, nota = document.getElementById('peNota').value.trim().slice(0, 300), mitad = v.startsWith('m|') && v.slice(2);
   const c = pagosDetectados().find(x => x.id === id), sel = document.getElementById('peFila'), cambios = {};
   if (!c) return;
   // only what changed is stored: an untouched category keeps following its shop or its row
   if (cat !== c.cat) { recordarCat(id, cat); cambios.cat = cat; }
-  if (sel && sel.value !== c.fila) { const f = recordarFila(id, sel.value); if (f === null) return; cambios.fila = f; }
+  if (sel && sel.value !== c.fila) { const f = recordarFila(id, sel.value, sel.value === '_nueva' ? document.getElementById('peFilaNueva').value : undefined); if (f === null) return; cambios.fila = f; }
   const cu = document.getElementById('peCuotas'), nCu = cu ? Math.round(+cu.value) : 0;
   if (nCu >= 1 && nCu <= 48 && nCu !== c.cuotas) cambios.cuotas = nCu;
   const tj = document.getElementById('peTarj');
@@ -1439,7 +1450,7 @@ async function copiarLector(cual) {
 // Each person can get a secret link to a read-only page (ver.html) with only their next month. The figures are sent
 // to a second Apps Script of the user (links.gs) that has no access to mails, Drive or payments.
 // state.links = { id: deployment, clave, base: address of ver.html, de: {person: key of the link}, sucio: a change not sent yet }
-let linksTimer = null, linksEnviado = '', linksError = '', linksEnviando = null;
+let linksTimer = null, linksHora = null, linksEnviado = '', linksError = '', linksEnviando = null;
 const claveAzar = () => [...crypto.getRandomValues(new Uint8Array(20))].map(b => b.toString(16).padStart(2, '0')).join('');
 const linksCfg = () => state.links = { de: {}, ...(state.links || {}) };
 const linkDe = pid => { const l = state.links || {}; return l.id && l.base && l.de && l.de[pid] ? `${l.base}#${l.id}.${l.de[pid]}` : ''; };
@@ -1467,11 +1478,11 @@ async function publicarLinks(ya) {   // ya: the user is waiting, not sending is 
   const vistas = {};
   for (const [pid, k] of Object.entries(l.de || {})) if (persona(pid)) vistas[k] = vistaDe(pid);
   const s = JSON.stringify(vistas);
-  if (s === linksEnviado && !l.sucio) return;
+  if (s === linksEnviado && !l.sucio && !ya) return;
   const ahora = new Date().toISOString();
   for (const k in vistas) vistas[k].actualizado = ahora;
   linksEnviando = mandarLinks(l.id, l.clave, vistas);
-  try { await linksEnviando; linksEnviado = s; linksError = ''; if (l.sucio && JSON.stringify(Object.values(l.de).sort()) === JSON.stringify(Object.keys(vistas).sort())) { delete l.sucio; save(); } }
+  try { await linksEnviando; linksEnviado = s; linksError = ''; linksHora = new Date(); if (l.sucio && JSON.stringify(Object.values(l.de).sort()) === JSON.stringify(Object.keys(vistas).sort())) { delete l.sucio; save(); } }
   catch (e) { linksError = e.message; throw e; }
   finally { linksEnviando = null; }
 }
@@ -1498,12 +1509,13 @@ function abrirLink(pid, ev) {
     <p class="muted">Cualquiera que tenga el link puede verlo. Lo podés anular cuando quieras.</p>${l.base ? '' : '<p class="bad">Abrí la página desde internet para crear el primer link.</p>'}<p class="bad" id="linkErr" role="alert"></p>
     <div class="toolbar"><span class="sp"></span>${cerrar}<button class="primary" id="linkBtn" ${l.base ? '' : 'disabled'} onclick="crearLink('${pid}')">Crear el link</button></div>`
   : `<p class="muted">Mandáselo una sola vez: siempre muestra lo último. Se actualiza cuando vos abrís esta página.</p>
+    <p style="margin:0 0 10px"><span id="linkHora">${linksHora ? '✓ Datos enviados a las ' + linksHora.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : 'Todavía no se enviaron los datos desde que abriste la página.'}</span> <button class="small" id="linkBtn" onclick="actualizarLink('${pid}')">Actualizar ahora</button></p>
     <input type="text" readonly aria-label="Link de ${n}" value="${esc(link)}" onclick="this.select()" style="width:100%">
     <p class="bad" id="linkErr" role="alert">${esc(linksError)}</p>
     <div class="toolbar"><button class="danger" id="linkAnular" onclick="anularLink('${pid}')">Anular link</button><span class="sp"></span>${cerrar}<a class="small" href="${esc(link)}" target="_blank" rel="noopener">Ver cómo queda</a><button class="primary" onclick="mandarLink('${pid}')">Mandar link</button></div>`}</div>`;
   document.body.appendChild(bg);
 }
-const linkOcupado = si => { const b = document.getElementById('linkBtn') || document.getElementById('linkAnular'); if (b) b.disabled = si; };
+const linkOcupado = si => ['linkBtn', 'linkAnular'].forEach(x => { const b = document.getElementById(x); if (b) b.disabled = si; });
 const linkFalla = t => { const p = document.getElementById('linkErr'); if (p) p.textContent = t; else toast('❌ ' + t); };
 async function copiarProgramaLinks() {
   try { await navigator.clipboard.writeText(document.getElementById('linksGs').textContent.trim().replace('__CLAVE__', linksCfg().clave)); toast('📋 Copiado: pegalo en el proyecto nuevo de Google'); }
@@ -1521,6 +1533,11 @@ async function crearLink(pid) {
   linkOcupado(true); l.de[pid] = claveAzar(); l.sucio = true;
   try { while (driveOcupado) await new Promise(r => setTimeout(r, 300)); await publicarLinks(true); save(); render(); abrirLink(pid); }
   catch (e) { delete l.de[pid]; save(); linkOcupado(false); linkFalla(e.message); }
+}
+async function actualizarLink(pid) {
+  linkOcupado(true); linkFalla('');
+  try { while (driveOcupado) await new Promise(r => setTimeout(r, 300)); await publicarLinks(true); abrirLink(pid); toast('✓ Link actualizado'); }
+  catch (e) { linkOcupado(false); linkFalla(e.message); }
 }
 async function anularLink(pid) {
   if (!confirm(`¿Anular el link de ${nombre(pid)}? El que ya mandaste deja de funcionar.`)) return;
@@ -3719,10 +3736,14 @@ const opcionesCat = sel => `<option value="" ${!sel ? 'selected' : ''}>— Sin c
   state.categorias.map(c => `<option value="${esc(c)}" ${c === sel ? 'selected' : ''}>${esc(c)}</option>`).join('') +
   `<option value="_nueva">+ Nueva categoría…</option>`;
 function pedirCategoria() {
-  const n = prompt('Nombre de la nueva categoría:');
-  if (!n || !n.trim()) return null;
-  if (!state.categorias.includes(n.trim())) state.categorias.push(n.trim());
-  return n.trim();
+  return crearCategoria(prompt('Nombre de la nueva categoría:'));
+}
+function crearCategoria(n) {
+  n = String(n || '').trim().slice(0, 60);
+  if (!n) return null;
+  const ya = state.categorias.find(c => c.toLowerCase() === n.toLowerCase());
+  if (!ya) state.categorias.push(n);
+  return ya || n;
 }
 function setCategoria(mk, id, cat) {
   if (cat === '_nueva') {
