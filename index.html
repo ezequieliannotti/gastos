@@ -697,7 +697,7 @@ function pagosDetectados() {
     if (c.ajena && a.mio !== true) d.no = true;
     d.montoCuota = p.montoCuota > 0 ? p.montoCuota : d.monto / d.cuotas;
     d.nota = a.nota || '';
-    if (p.tipo === 'transferencia' && (!String(p.comercio || '').trim() || /^varios$/i.test(String(p.comercio).trim()))) d.comercio = 'Transferencia' + (p.destNombre ? ' a ' + String(p.destNombre).slice(0, 60) : '');
+    if (p.tipo === 'transferencia' && (!String(p.comercio || '').trim() || /^(varios|transferencia|money transfer)$/i.test(String(p.comercio).trim()))) d.comercio = 'Transferencia' + (p.destNombre ? ' a ' + String(p.destNombre).slice(0, 60) : '');
     // Row of Ingresos y gastos it goes to (Verdulería...): chosen for this one, or remembered for whom it was paid to
     const reglaFila = (state.filaDest || {})[claveDest(p)];
     d.fila = a.fila !== undefined ? a.fila : reglaFila || '';
@@ -1291,6 +1291,7 @@ async function copiarLector(cual) {
 //
 // Funciones para ejecutar a mano:  probar  (muestra lo que encuentra, no guarda)
 //                                  activar (lo deja funcionando cada 15 minutos)
+//                                  probarTransferencias (qué datos manda Mercado Pago de a quién le transferiste)
 //                                  desactivar
 
 var BUZON = '__BUZON__';
@@ -1349,7 +1350,11 @@ function leerPagos(deNuevo) {   // the timer passes an event object here: only `
     var dias = datos.actualizado ? DIAS_MP : DIAS_PRIMERA_VEZ;
 
     var token = PropertiesService.getScriptProperties().getProperty('MP_TOKEN');
-    if (token) try { pagosMercadoPago(token, dias).pagos.forEach(function (p) { porId[p.id] = p; }); }
+    if (token) try {
+      var mp = pagosMercadoPago(token, dias).pagos;
+      completarDestinos(mp, porId, function (ruta) { return mpGet(token, ruta); });
+      mp.forEach(function (p) { porId[p.id] = p; });
+    }
     catch (e) { errores.push('Mercado Pago: ' + e.message); }
 
     var mails = datos.mails || [];
@@ -1393,7 +1398,65 @@ function pagosMercadoPago(token, dias) {
   }
   return { pagos: Object.keys(pagos).map(function (k) { return pagos[k]; }), leidos: leidos, tipos: tipos };
 }
-function nombreDe(c) { c = c || {}; return String([c.first_name, c.last_name].filter(Boolean).join(' ') || c.nickname || '').slice(0, 60); }
+// Who received the money. Mercado Pago does not document where the name comes, so look at every field
+// that can hold one, except those of the payer and the card (that is the user).
+function nombreDestino(p) {
+  var c = p.collector || {}, directo = [c.first_name, c.last_name].filter(Boolean).join(' '), hallado = '';
+  (function ver(o, nivel) {
+    if (!o || typeof o !== 'object' || nivel > 7 || hallado) return;
+    Object.keys(o).forEach(function (k) {
+      if (hallado || /payer|card|sender|origin/i.test(k)) return;
+      if (typeof o[k] === 'string' && /^(account_holder_name|holder_name|full_name|beneficiary_name|receiver_name|recipient_name)$/i.test(k)) hallado = o[k].trim();
+      else ver(o[k], nivel + 1);
+    });
+  })(p, 0);
+  return String(directo || hallado || c.nickname || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+}
+// Transfers without a name: ask for the detail of the payment, and then for the public alias of the account.
+// Each one is asked only once (destVisto), a few per run.
+function completarDestinos(pagos, previos, traer) {
+  var pedidos = 0, alias = {};
+  pagos.forEach(function (p) {
+    if (p.tipo !== 'transferencia' || p.destNombre) return;
+    var a = previos[p.id];
+    if (a && a.destVisto) { p.destNombre = a.destNombre || ''; p.destVisto = true; return; }
+    if (pedidos >= 40) return;
+    pedidos++;
+    try {
+      p.destNombre = nombreDestino(traer('/v1/payments/' + p.id.slice(3)));
+      if (!p.destNombre && p.dest) {
+        if (!(p.dest in alias)) try { alias[p.dest] = String(traer('/users/' + p.dest).nickname || '').slice(0, 60); } catch (e) { alias[p.dest] = ''; }
+        p.destNombre = alias[p.dest];
+      }
+      p.destVisto = true;
+    } catch (e) { p.destNombre = ''; }   // asked again next time
+  });
+}
+// To run by hand. Shows the names it finds and, hiding the values, which fields Mercado Pago sends.
+function probarTransferencias() {
+  var token = PropertiesService.getScriptProperties().getProperty('MP_TOKEN');
+  if (!token) { console.log('Falta la propiedad MP_TOKEN.'); return; }
+  var traer = function (ruta) { return mpGet(token, ruta); };
+  var xs = pagosMercadoPago(token, 45).pagos.filter(function (p) { return p.tipo === 'transferencia'; }).slice(0, 12);
+  completarDestinos(xs, {}, traer);
+  var cuentas = {};
+  console.log('TRANSFERENCIAS: ' + xs.length);
+  xs.forEach(function (p) { cuentas[p.dest] = true; console.log('  ' + p.fecha + ' · $ ' + p.monto + ' · ' + (p.destNombre || '(Mercado Pago no manda el nombre)')); });
+  console.log('Cuentas de destino distintas: ' + Object.keys(cuentas).length);
+  if (xs.length && xs.some(function (p) { return !p.destNombre; })) {
+    var p = xs.filter(function (x) { return !x.destNombre; })[0];
+    console.log('Campos que manda (sin los valores): ' + campos(traer('/v1/payments/' + p.id.slice(3))).join(', '));
+  }
+}
+function campos(o, pre) {
+  var out = [];
+  Object.keys(o || {}).forEach(function (k) {
+    var v = o[k], r = (pre ? pre + '.' : '') + k;
+    if (v === null || v === '' || (typeof v === 'object' && !Object.keys(v).length)) return;
+    if (typeof v === 'object') out = out.concat(campos(v, r)); else out.push(r);
+  });
+  return out;
+}
 function cobradorDe(p) { return String(p.collector_id || (p.collector && p.collector.id) || ''); }
 // A Mercado Pago payment as the page wants it; null if it is not money the user paid.
 function normalizarMP(p, yo) {
@@ -1412,7 +1475,7 @@ function normalizarMP(p, yo) {
     moneda: p.currency_id || 'ARS', comercio: String(p.statement_descriptor || p.description || '').slice(0, 80),
     medio: medio, tarjeta: medio === 'credito' ? marca : '', ult4: (p.card && p.card.last_four_digits) || '',
     cuotas: cuotas, montoCuota: cuotas > 1 ? redondo(det.installment_amount || bruto / cuotas) : 0,
-    dest: cobradorDe(p), destNombre: nombreDe(p.collector), tipo: p.operation_type === 'money_transfer' ? 'transferencia' : 'compra', estado: monto > 0 ? 'aprobado' : 'devuelto'
+    dest: cobradorDe(p), destNombre: nombreDestino(p), tipo: p.operation_type === 'money_transfer' ? 'transferencia' : 'compra', estado: monto > 0 ? 'aprobado' : 'devuelto'
   };
 }
 
@@ -1500,7 +1563,7 @@ function leerMail(de, asunto, texto, ms) {
 function fechaAR(ms) { return new Date(ms - 3 * 3600000).toISOString().slice(0, 10); }   // Argentina is always UTC-3
 function redondo(n) { return Math.round(n * 100) / 100; }
 
-if (typeof module !== 'undefined') module.exports = { normalizarMP: normalizarMP, leerMail: leerMail, fuenteDe: fuenteDe, sinHtml: sinHtml, nombres: function (a, b) { MIS_NOMBRES = a; OTROS_NOMBRES = b; } };
+if (typeof module !== 'undefined') module.exports = { normalizarMP: normalizarMP, completarDestinos: completarDestinos, leerMail: leerMail, fuenteDe: fuenteDe, sinHtml: sinHtml, nombres: function (a, b) { MIS_NOMBRES = a; OTROS_NOMBRES = b; } };
 
 </script>
 <script type="text/plain" id="lectorJson">
