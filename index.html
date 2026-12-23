@@ -1654,6 +1654,8 @@ function proyectarMes(k) {
   const hoy = mesHoy(), r = { k, ingreso: { real: 0, est: 0 }, gasto: { real: 0, est: 0 }, ahorro: { real: 0, est: 0 }, items: [] };
   const tarj = proyeccion(k, state.principal, clasMemo()).tarjetas, repes = tarj.flatMap(t => (t.repetidos || []).filter(x => !x.fuera));
   const tope = k > hoy ? hoy : mesAntes(k), base4 = [0, 1, 2, 3].map(i => sumarMes(tope, -i));
+  // savings already written this month: that is the answer, another savings row is not added on top
+  const yaAhorro = state.presu.filas.some(f => f.tipo === 'ahorro' && valorManual(k, f.id) !== null);
   for (const f of state.presu.filas) {
     const reg = f.tipo === 'gasto' && !f.auto ? valorManual(k, f.id) ?? detectadoFila(k, f.id) : valorManual(k, f.id);
     let real = 0, est = 0, por = '';
@@ -1663,7 +1665,7 @@ function proyectarMes(k) {
       if (t && t.real) real = t.total;
       else if (t) { est = t.total; por = 'cuotas, compras avisadas y lo de todos los meses'; }
     } else if (f.auto) real = autoTarjeta(k, f.auto) || 0;
-    else if (k >= hoy) {
+    else if (k >= hoy && !(f.tipo === 'ahorro' && yaAhorro)) {
       const v4 = base4.map(m => valorManual(m, f.id) ?? (f.tipo === 'gasto' ? detectadoFila(m, f.id) : null)), i0 = tope === hoy && v4[0] === null ? 1 : 0;   // this month not written yet: it is not a miss
       const base = base4.slice(i0, i0 + 3), vs = v4.slice(i0, i0 + 3), con = vs.filter(v => v);
       if (con.length >= 2) {
@@ -1999,12 +2001,12 @@ function renderComparativa() {
 // The months to come: what is already known apart from what is supposed
 function renderProyeccion() {
   const hoy = mesHoy(), ps = [0, 1, 2].map(i => proyectarMes(sumarMes(hoy, i)));
-  const lin = (t, x, c, menos) => `<div class="lrow"><span><i style="--c:var(${c})"></i>${t}</span><span>${x.total ? (menos ? '−' : '') + $0(x.total) : '<span class="muted">—</span>'}${x.est ? ` <span class="tag est" title="${esc($0(x.real))} registrado y ${esc($0(x.est))} estimado">${x.real ? 'en parte' : 'estimado'}</span>` : ''}</span></div>`;
+  const lin = (t, x, c, menos) => `<div class="lrow"><span><i style="--c:var(${c})"></i>${t}</span><span>${x.total ? (menos ? '−' : '') + $0(x.total) : '<span class="muted">—</span>'}${x.est ? ` <span class="tag est" title="${esc($0(x.real))} registrado y ${esc($0(x.est))} estimado">${x.real ? $0(x.est) + ' ' : ''}estimado</span>` : ''}</span></div>`;
   let h = lider('Saldo libre estimado para fin de ' + mesPalabra(hoy), '≈ ' + conSigno(ps[0].libre), 'Lo registrado más lo que falta y se viene repitiendo.', ps[0].libre < 0 ? 'c-gas' : '');
   h += `<div class="meses3">${ps.map((p, i) => `<div class="mesproy"><h3>${mesNombre(p.k)}${i ? '' : ' <span class="tag">en curso</span>'}</h3><div class="libre ${p.libre < 0 ? 'c-gas' : ''}">≈ ${conSigno(p.libre)}</div><div class="flujo">${lin('Ingresos', p.ingreso, '--m-ing')}${lin('Gastos', p.gasto, '--m-gas', true)}${lin('Ahorro', p.ahorro, '--m-aho', true)}</div>
       ${plegable('proy' + p.k, 'De dónde sale', p.items.map(x => `<div class="lrow chico"><span class="lnom">${esc(x.f.nombre)}<div class="mmeta">${x.est ? `<span class="c-est">estimado</span> · ${esc(x.por)}` : 'registrado'}</div></span><span>${$0(x.real + x.est)}</span></div>`).join('') || '<p class="muted">Todavía no hay datos.</p>', 'subpleg')}</div>`).join('')}</div>
     <div class="dos">${cardCompromisos(state.principal) || '<div class="card"><p class="muted" style="margin:0">No tenés cuotas pendientes.</p></div>'}
-    <div class="card"><h2>Cómo se calcula</h2><p class="muted chico" style="margin:0 0 8px"><b style="color:var(--text)">Registrado:</b> lo que cargaste, los resúmenes subidos y los pagos detectados.</p><p class="muted chico" style="margin:0 0 8px"><b class="c-est">Estimado:</b> las tarjetas sin resumen (cuotas, compras avisadas y gastos de todos los meses) y los conceptos que aparecieron en al menos 2 de los últimos 3 meses, con su último monto.</p>
+    <div class="card"><h2>Cómo se calcula</h2><p class="muted chico" style="margin:0 0 8px"><b style="color:var(--text)">Registrado:</b> lo que cargaste, los resúmenes subidos y los pagos detectados.</p><p class="muted chico" style="margin:0 0 8px"><b class="c-est">Estimado:</b> las tarjetas sin resumen (cuotas, compras avisadas y gastos de todos los meses) y los conceptos que aparecieron en al menos 2 de los últimos 3 meses, con su último monto. Si ya anotaste algún ahorro en el mes, no se estima más ahorro.</p>
       <p class="muted chico" style="margin:0 0 8px">No adivina los pagos con QR ni las transferencias que todavía no hiciste, ni los impuestos de la tarjeta: es probable que gastes algo más.</p><p class="muted chico" style="margin:0">Lo que te deben otros no se cuenta como ingreso.</p></div></div>`;
   return h;
 }
