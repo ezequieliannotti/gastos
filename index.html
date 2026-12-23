@@ -852,6 +852,14 @@ function repetidosTarjeta(t, pid) {
   }
   return out;
 }
+// A refund of a purchase in installments comes whole, but printed with an installment number (01/18): it is not repeated.
+// Only when it is as big as one installment of that purchase is the bank giving it back month by month.
+function devolucionUnica(g, meses) {
+  const v = g.pesos || g.usd;
+  if (!g.cuota || !(v < 0)) return false;
+  const N = g.cuota.split('/')[1];
+  return !Object.values(meses).some(m => m.gastos.some(x => x.tarjeta === g.tarjeta && x.cuota && x.cuota.split('/')[1] === N && Math.abs((g.pesos ? x.pesos : x.usd) + v) <= 0.1 && mismoComercio(x.desc, g.desc)));
+}
 function proyeccion(k, pid = state.principal, clas = clasificarPagos()) {
   const tarjetas = [];
   for (const t of ORDEN_TARJ) {
@@ -862,7 +870,7 @@ function proyeccion(k, pid = state.principal, clas = clasificarPagos()) {
     if (k0 && k <= k0) continue;
     const cuotas = [], nuevos = [];
     if (k0) for (const g of state.meses[k0].gastos) {
-      if (g.tarjeta !== t || !g.cuota || !fracDe(g, pid)) continue;
+      if (g.tarjeta !== t || !g.cuota || !fracDe(g, pid) || devolucionUnica(g, state.meses)) continue;
       const [a, N] = g.cuota.split('/').map(Number), n = a + mesesEntre(k0, k);
       if (n <= N) cuotas.push({ d: g.desc, c: `cuota ${n}/${N}`, parte: fracDe(g, pid), desc: g.desc + (g.nota ? ' · ' + g.nota : ''), monto: montoPesos(g, state.meses[k0]) * fracDe(g, pid), fecha: g.fecha, nota: `${fechaCorta(g.fecha)} · cuota ${n} de ${N}` + (g.cat ? ' · ' + g.cat : ''), abrir: `abrirDividir('${k0}','${g.id}')` });
     }
@@ -3419,7 +3427,7 @@ function cuotasPendientes() {
   for (const [t, k] of Object.entries(ultimo)) {
     const mes = state.meses[k];
     for (const g of mes.gastos) {
-      if (g.tarjeta !== t || !g.cuota || !partes(g).length) continue;
+      if (g.tarjeta !== t || !g.cuota || !partes(g).length || devolucionUnica(g, state.meses)) continue;
       const [n, N] = g.cuota.split('/').map(Number);
       for (let i = 1; i <= N - n; i++) {
         const [y, m] = k.split('-').map(Number);
