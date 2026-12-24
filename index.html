@@ -349,6 +349,9 @@ body.dragging::after { content: "Soltá los PDF acá"; position: fixed; inset: 1
 @media (max-width: 359px) {
   #driveBtn.estado.warnbtn::after { content: none; }
 }
+.formUSD {display:grid; gap:12px; margin:12px 0}
+.formUSD label {display:grid; gap:4px; min-width:0}
+.formUSD input,.formUSD select {width:100%;min-width:0;font-size:16px}
 </style>
 </head>
 <body>
@@ -831,7 +834,7 @@ function repetidosTarjeta(t, pid) {
     });
     if (i < 0) continue;
     usados.add(i);
-    out.push({ desc: g.desc, cat: g.cat || '', monto: m * fracDe(g, pid), fecha: g.fecha });
+    out.push({ ars:(g.pesos || 0)*fracDe(g,pid), usd:(g.usd || 0)*fracDe(g,pid), parte:fracDe(g,pid), desc: g.desc, cat: g.cat || '', monto: m * fracDe(g, pid), fecha: g.fecha });
   }
   return out;
 }
@@ -842,6 +845,88 @@ function devolucionUnica(g, meses) {
   if (!g.cuota || !(v < 0)) return false;
   const N = g.cuota.split('/')[1];
   return !Object.values(meses).some(m => m.gastos.some(x => x.tarjeta === g.tarjeta && x.cuota && x.cuota.split('/')[1] === N && Math.abs((g.pesos ? x.pesos : x.usd) + v) <= 0.1 && mismoComercio(x.desc, g.desc)));
+}
+// Private dollar lots. Amounts are stored in USD cents. Payments consume a lot, not the budget.
+function saldoLote(l) { return l.centavos - l.pagos.reduce((s,p)=>s+p.centavos,0); }
+function pagosDolar(k) {
+  const xs = (state.lotesUSD || []).flatMap(l => l.pagos.filter(p=>p.mes===k).map(p=>({...p, tasa:l.tasa})));
+  const centavos = xs.reduce((s,p)=>s+p.centavos,0);
+  const costo = xs.reduce((s,p)=>s+p.centavos*p.tasa,0)/100;
+  return {centavos,costo,tasa:centavos ? costo*100/centavos : 0};
+}
+function guardarDolar(form, i) {
+  const f = new FormData(form), fecha = f.get('fecha');
+  const leer = key => {
+    const x = String(f.get(key)).trim();
+    return /^(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?$|^\d+\.\d{1,2}$/.test(x) ? parsePlata(x) : NaN;
+  };
+  const centavos = Math.round(leer('usd')*100);
+  if (!fecha || fecha>hoyISO() || !Number.isSafeInteger(centavos) || centavos<=0) return toast('Revisá la fecha y los USD.');
+  const lotes = state.lotesUSD ||= [];
+  if (i === undefined) {
+    const tasa = leer('tasa');
+    if (!(tasa>0 && Number.isFinite(tasa))) return toast('Ingresá los pesos por dólar, por ejemplo 1.450,50.');
+    lotes.push({fecha,centavos,tasa,pagos:[]});
+  } else {
+    const l = lotes[i], mes = f.get('mes'), tarjeta = f.get('tarjeta');
+    if (!l || fecha<l.fecha || centavos>saldoLote(l) || !/^\d{4}-(0[1-9]|1[0-2])$/.test(mes) || !ORDEN_TARJ.includes(tarjeta))
+      return toast('Revisá el mes, la fecha y los dólares disponibles.');
+    l.pagos.push({fecha,centavos,mes,tarjeta});
+  }
+  save(); render(); toast('Registro guardado');
+}
+function borrarDolar(i,j) {
+  const l=state.lotesUSD[i];
+  if (j===undefined && l.pagos.length) return toast('Primero quitá los pagos de esta compra.');
+  if (!confirm(j===undefined?'¿Eliminar esta compra de dólares?':'¿Quitar este pago y devolver los USD al disponible? La cotización ya aplicada se conserva.')) return;
+  if (j===undefined) state.lotesUSD.splice(i,1); else l.pagos.splice(j,1);
+  save(); render();
+}
+function aplicarDolar(k) {
+  const tasa = Math.round(pagosDolar(k).tasa*100)/100;
+  if (!state.meses[k] || !tasa || !confirm('¿Usar '+$(tasa)+' por USD para todos los consumos en dólares de '+mesNombre(k)+'? Cambiarán los importes en pesos de todas las personas del mes.')) return;
+  state.meses[k].dolar=tasa; save(); render(); toast('Cotización del mes actualizada');
+}
+function registroDolar(k) {
+  const lotes=state.lotesUSD || [], usd=n=>'USD '+fmt.format(n/100);
+  const libre=lotes.reduce((s,l)=>s+saldoLote(l),0), costo=lotes.reduce((s,l)=>s+saldoLote(l)*l.tasa,0);
+  const campos=(desde='')=>`<label>Fecha<input name="fecha" type="date" min="${desde}" max="${hoyISO()}" value="${hoyISO()}" required></label><label>Importe en USD<input name="usd" inputmode="decimal" placeholder="100,00" required></label>`;
+  const meses=[...new Set([k,...lotes.flatMap(l=>l.pagos.map(p=>p.mes))])].sort().reverse();
+  const totales=meses.map(m=>{
+    const p=pagosDolar(m); if(!p.centavos) return '';
+    return `<div class="card"><h3>${mesNombre(m)}</h3><b>${usd(p.centavos)} · ${$(p.costo)}</b><p>Promedio pagado por USD · ${$(p.tasa)}</p>
+      ${state.meses[m] ? `<p class="muted">Cotización del resumen · ${$(state.meses[m].dolar)}</p><button class="small" onclick="aplicarDolar('${m}')">Aplicar promedio al mes</button>` : '<p class="muted">Podés aplicar el promedio al cargar el resumen.</p>'}</div>`;
+  }).join('');
+  const historial=lotes.map((l,i)=>`<div class="card">
+    <b>${fechaCorta(l.fecha)} · ${usd(l.centavos)}</b><p>${$(l.tasa)} por USD · Total ${$(l.centavos*l.tasa/100)}</p>
+    <p class="c-ing">Disponible · ${usd(saldoLote(l))}</p>
+    ${l.pagos.map((p,j)=>`<div class="lrow"><span>${fechaCorta(p.fecha)} · ${esc(p.tarjeta)} · ${mesNombre(p.mes)}<br>${usd(p.centavos)} · ${$(p.centavos*l.tasa/100)}</span><button class="small" onclick="borrarDolar(${i},${j})">Quitar</button></div>`).join('')}
+    ${saldoLote(l)?`<details><summary>Registrar pago de tarjeta</summary><form class="formUSD" onsubmit="event.preventDefault();guardarDolar(this,${i})">${campos(l.fecha)}
+      <label>Tarjeta<select name="tarjeta">${ORDEN_TARJ.map(t=>'<option>'+esc(t)+'</option>').join('')}</select></label>
+      <label>Mes del resumen<input type="month" name="mes" value="${k}" required></label>
+      <button class="primary">Guardar pago</button></form></details>`:''}
+    ${!l.pagos.length?`<button class="small ghost" onclick="borrarDolar(${i})">Eliminar compra</button>`:''}</div>`).reverse().join('');
+  return plegable('registroUSD','Mis dólares · '+usd(libre),`
+    <p class="muted">Registro privado. Compras y pagos no suman gastos. El promedio se aplica solo cuando lo elegís y se calcula con los USD usados en el mes del resumen. Para usar varias compras en un pago, registrá la parte que usaste de cada una.</p>
+    ${libre?`<p>Costo promedio disponible · ${$(costo/libre)} por USD</p>`:''}
+    <h3>Registrar compra de dólares</h3>
+    <form class="formUSD" onsubmit="event.preventDefault();guardarDolar(this)">${campos()}<label>Pesos por USD<input name="tasa" inputmode="decimal" placeholder="1.450,50" required></label><button class="primary">Guardar compra</button></form>
+    ${totales}${historial}`);
+}
+
+function monedaProx(ars, usd, formato = $) {
+  if (!usd) return formato(ars);
+  return (Math.abs(ars) >= .005 ? formato(ars) + ' + ' : '') + 'USD ' + fmt.format(usd);
+}
+function sumarMonedas(xs) {
+  return xs.reduce((a,x) => {
+    if (!x.fuera) { a.ars += x.ars ?? x.monto ?? x.total ?? 0; a.usd += x.usd || 0; }
+    return a;
+  }, {ars:0, usd:0});
+}
+function mostrarMonedas(xs, sep = '<br>') {
+  const {ars, usd} = sumarMonedas(xs);
+  return monedaProx(ars, usd, $0).replace(' + ', sep);
 }
 function proyeccion(k, pid = state.principal, clas = clasificarPagos()) {
   const tarjetas = [];
@@ -855,25 +940,25 @@ function proyeccion(k, pid = state.principal, clas = clasificarPagos()) {
     if (k0) for (const g of state.meses[k0].gastos) {
       if (g.tarjeta !== t || !g.cuota || !fracDe(g, pid) || devolucionUnica(g, state.meses)) continue;
       const [a, N] = g.cuota.split('/').map(Number), n = a + mesesEntre(k0, k);
-      if (n <= N) cuotas.push({ cat: g.cat || '', d: g.desc, c: `cuota ${n}/${N}`, parte: fracDe(g, pid), desc: g.desc + (g.nota ? ' · ' + g.nota : ''), monto: montoPesos(g, state.meses[k0]) * fracDe(g, pid), fecha: g.fecha, nota: `cuota ${n} de ${N}` + (g.cat ? ' · ' + g.cat : ''), abrir: `abrirDividir('${k0}','${g.id}')` });
+      if (n <= N) cuotas.push({ ars:(g.pesos || 0)*fracDe(g,pid), usd:(g.usd || 0)*fracDe(g,pid), cat: g.cat || '', d: g.desc, c: `cuota ${n}/${N}`, parte: fracDe(g, pid), desc: g.desc + (g.nota ? ' · ' + g.nota : ''), monto: montoPesos(g, state.meses[k0]) * fracDe(g, pid), fecha: g.fecha, nota: `cuota ${n} de ${N}` + (g.cat ? ' · ' + g.cat : ''), abrir: `abrirDividir('${k0}','${g.id}')` });
     }
     for (const c of pend) {
       const i = mesesEntre(c.mes, k);
       if (i < 0 || i >= c.cuotas || !fracDet(c, pid)) continue;
-      nuevos.push({ cat: c.cat || '', d: c.comercio || 'Pago', c: c.cuotas > 1 ? `cuota ${i + 1}/${c.cuotas}` : '', parte: fracDet(c, pid), desc: (c.comercio || 'Pago') + (c.nota ? ' · ' + c.nota : ''), monto: pesosDet(c, c.montoCuota) * fracDet(c, pid), nota: [c.cuotas > 1 ? `cuota ${i + 1} de ${c.cuotas}` : '', c.cat].filter(Boolean).join(' · '), fecha: c.fecha, abrir: `abrirPago('${c.id}')` });
+      nuevos.push({ usd: c.moneda === 'USD' ? c.montoCuota * fracDet(c,pid) : 0, ars: c.moneda === 'USD' ? 0 : c.montoCuota * fracDet(c,pid), cat: c.cat || '', d: c.comercio || 'Pago', c: c.cuotas > 1 ? `cuota ${i + 1}/${c.cuotas}` : '', parte: fracDet(c, pid), desc: (c.comercio || 'Pago') + (c.nota ? ' · ' + c.nota : ''), monto: pesosDet(c, c.montoCuota) * fracDet(c, pid), nota: [c.cuotas > 1 ? `cuota ${i + 1} de ${c.cuotas}` : '', c.cat].filter(Boolean).join(' · '), fecha: c.fecha, abrir: `abrirPago('${c.id}')` });
     }
     // Una compra detectada reemplaza una sola previsión del mismo ciclo.
     const disponibles = nuevos.filter(x => !x.c || x.c.startsWith('cuota 1/'));
     const repetidos = repetidosTarjeta(t, pid)
       .filter(r => {
-        const i = disponibles.findIndex(x => mismoComercio(x.d, r.desc) && Math.abs(x.monto - r.monto) <= 0.2 * r.monto);
+        const i = disponibles.findIndex(x => !!x.usd === !!r.usd && mismoComercio(x.d, r.desc) && Math.abs((x.usd || x.monto) - (r.usd || r.monto)) <= 0.2 * (r.usd || r.monto));
         if (i < 0) return true;
         disponibles.splice(i, 1);
         return false;
       })
       .map(r => ({ ...r, nota: 'Estimado según el último resumen' + (r.cat ? ' · ' + r.cat : ''), id: 'r-' + t + '-' + comercio(r.desc).replace(/[^\w]+/g, '_') })).map(r => ({ ...r, fuera: !!(state.proyNo || {})[r.id] }));
     const s = a => a.reduce((x, y) => x + (y.fuera ? 0 : y.monto), 0);
-    tarjetas.push({ t, real: false, cuotas, nuevos, repetidos, total: s(cuotas) + s(nuevos) + s(repetidos) });
+    tarjetas.push({ ...sumarMonedas([...cuotas,...nuevos,...repetidos]), t, real: false, cuotas, nuevos, repetidos, total: s(cuotas) + s(nuevos) + s(repetidos) });
   }
   // Fixed costs written by hand in Ingresos y gastos: this month's amount, or the last one if the row had something in both of the last two months
   const no = state.proyNo || {}, m1 = mesAntes(k), m2 = mesAntes(m1), fijos = [];
@@ -1065,7 +1150,7 @@ function abrirPago(id) {
   const campo = 'width:100%;margin-top:4px';
   const nueva = (sel, txt) => `<input type="text" id="${sel}Nueva" hidden maxlength="60" autocomplete="off" aria-label="${txt}" placeholder="${txt}" style="${campo};margin-top:6px;font-size:16px">`;
   bg.innerHTML = `<div class="modal" style="max-width:440px" role="dialog" aria-label="Editar compra">
-    <h3>${esc(c.comercio || 'Pago sin nombre')}</h3><div class="muted">${fechaCorta(c.fecha)} · ${$(c.monto)}${c.cuotas > 1 ? ` · ${c.cuotas} cuotas de ${$(c.montoCuota)}` : ''}${c.tarjeta ? ' · ' + c.tarjeta : ''}</div>
+    <h3>${esc(c.comercio || 'Pago sin nombre')}</h3><div class="muted">${fechaCorta(c.fecha)} · ${c.moneda === 'USD' ? monedaProx(0,c.monto) : $(c.monto)}${c.cuotas > 1 ? ` · ${c.cuotas} cuotas de ${c.moneda === 'USD' ? monedaProx(0,c.montoCuota) : $(c.montoCuota)}` : ''}${c.tarjeta ? ' · ' + c.tarjeta : ''}</div>
     ${c.tipo === 'transferencia' && c.dest ? `<label style="display:block;margin-top:14px">A quién le transferiste<input type="text" id="peDest" maxlength="60" autocomplete="off" value="${esc((state.nombresDest || {})[c.dest] || '')}" placeholder="${esc(aliasCorto(c.destNombre) || 'Ej: Verdulero')}" style="${campo};font-size:16px"></label>
     <p class="muted" style="font-size:12.5px;margin:4px 0 0">Se recuerda para todas las transferencias a esa cuenta.</p>` : ''}
     <label style="display:block;margin-top:14px">¿Qué es?<textarea id="peNota" rows="2" placeholder="Ej: notebook de Juan, ya me dio la plata" style="${campo};font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);color:var(--text)">${esc(c.nota)}</textarea></label>
@@ -1125,7 +1210,7 @@ function abrirNotaPago(id) {
   const bg = document.createElement('div'); bg.className = 'modal-bg'; bg.id = 'pnota';
   bg.onclick = e => { if (e.target === bg) bg.remove(); };
   bg.innerHTML = `<div class="modal" style="max-width:440px" role="dialog" aria-label="Qué es">
-    <h3>¿Qué es?</h3><div class="muted">${esc(c.comercio || 'Pago sin nombre')} · ${fechaCorta(c.fecha)} · ${$(c.monto)}</div>
+    <h3>¿Qué es?</h3><div class="muted">${esc(c.comercio || 'Pago sin nombre')} · ${fechaCorta(c.fecha)} · ${c.moneda === 'USD' ? monedaProx(0,c.monto) : $(c.monto)}</div>
     <textarea id="pnotaTxt" rows="3" placeholder="Ej: zapatillas para Ari, regalo de cumpleaños" style="width:100%;margin-top:12px;font:inherit;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);color:var(--text)"
       onkeydown="if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();guardarNotaPago('${esc(id)}')}">${esc(c.nota)}</textarea>
     <p class="muted" style="font-size:12.5px;margin:6px 0 0">Cuando subas el resumen, la nota pasa sola a ese gasto${c.cuotas > 1 ? ' y a sus próximas cuotas' : ''}.</p>
@@ -1244,7 +1329,7 @@ function filaPago(c) {
   const con = c.medio === 'credito' ? (c.tarjeta ? `<span class="tag ${c.tarjeta.toLowerCase()}">${c.tarjeta}</span>` : 'crédito') : c.medio === 'cuenta' ? 'dinero en cuenta' : c.medio === 'debito' ? 'débito' : c.medio === 'otra' ? 'otra tarjeta' : '';
   const monto = c.moneda === 'USD' ? `U$S ${fmt.format(c.monto)}` : $(c.monto);
   return `<div class="mov"><div class="mtop"><span class="mdesc">${esc(c.comercio || 'Pago sin nombre')}</span><b class="mamt">${monto}</b></div>
-    <div class="mmeta">${[fechaCorta(c.fecha), c.por === 'falta' ? esc(partesDet(c).map(q => nombre(q.de)).join(' y ')) : '', [c.fuente, ...(c.fuentes || [])].map(f => esc(FUENTES[f] || f)).join(' + '), con, c.ult4 ? 'terminada en ' + esc(c.ult4) : '', c.cuotas > 1 ? `${c.cuotas} cuotas de ${$(c.montoCuota)}` : ''].filter(Boolean).join(' · ')}</div>${extra}
+    <div class="mmeta">${[fechaCorta(c.fecha), c.por === 'falta' ? esc(partesDet(c).map(q => nombre(q.de)).join(' y ')) : '', [c.fuente, ...(c.fuentes || [])].map(f => esc(FUENTES[f] || f)).join(' + '), con, c.ult4 ? 'terminada en ' + esc(c.ult4) : '', c.cuotas > 1 ? `${c.cuotas} cuotas de ${c.moneda === 'USD' ? monedaProx(0,c.montoCuota) : $(c.montoCuota)}` : ''].filter(Boolean).join(' · ')}</div>${extra}
     ${c.nota ? `<div class="nota" role="button" tabindex="0" title="Editar la nota" onclick="abrirNotaPago('${id}')">📝 ${esc(c.nota)}</div>` : ''}
     ${['cuenta', 'transferencia'].includes(c.sit) ? `<div class="msel">${selectFila(c)}</div>` : ''}
     <div class="msel">${editable ? quien + cat : ''}${editable && !c.nota ? `<button class="small ghost lnotabtn" title="Anotar qué es" aria-label="Anotar qué es" onclick="abrirNotaPago('${id}')">${ic('note')}</button>` : ''}${acc}</div></div>`;
@@ -1255,21 +1340,22 @@ const plegable = (t, titulo, cuerpo, cls = 'card') => `<details class="${cls} pl
 const corta = (campo, xs, max = 15) => ui[campo] || xs.length <= max + 3 ? xs.join('') : xs.slice(0, max).join('') + `<button class="small" style="margin-top:10px" onclick="ui.${campo}=true;render()">Ver los ${xs.length - max} que faltan</button>`;
 const sinMerpago = s => s.replace(/^MERPAGO\s*\*\s*/i, '');
 // One line of the list. Tapping it opens everything there is to edit.
-function renglon({ desc, fechaCompra, meta, monto, abrir, id, fuera, tag }) {
-  const cuerpo = `<span class="rtxt">${fechaCompra ? `<time class="fechaCompra" datetime="${esc(fechaCompra)}">${esc(fechaCorta(fechaCompra))}</time>` : ''}<span class="rnom">${esc(sinMerpago(desc))}</span><span class="mmeta">${tag ? `<span class="tag ${tag.toLowerCase()}">${tag}</span> ` : ''}${meta.filter(Boolean).map(esc).join(' · ')}</span></span><b>${$0(monto)}</b>`;
+function renglon({ desc, usd, ars, fechaCompra, meta, monto, abrir, id, fuera, tag }) {
+  const cuerpo = `<span class="rtxt">${fechaCompra ? `<time class="fechaCompra" datetime="${esc(fechaCompra)}">${esc(fechaCorta(fechaCompra))}</time>` : ''}<span class="rnom">${esc(sinMerpago(desc))}</span><span class="mmeta">${tag ? `<span class="tag ${tag.toLowerCase()}">${tag}</span> ` : ''}${meta.filter(Boolean).map(esc).join(' · ')}</span></span><b>${monedaProx(ars ?? monto, usd, $0)}</b>`;
   if (id) return `<label class="reng ${fuera ? 'proxfuera' : ''}"><input type="checkbox" ${fuera ? '' : 'checked'} onchange="proyFijo('${id}',this.checked)">${cuerpo}</label>`;
   return `<div class="reng ${abrir ? 'toca' : ''}" ${abrir ? `role="button" tabindex="0" onclick="${abrir}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}"` : ''}>${cuerpo}</div>`;
 }
 // What someone is going to pay that month, to send it: copied as text, or in their link. Like the one in Movimientos:
 // the notes and categories are the user's, so they stay out. xs: {f: date, d: shop, c: installment, m: their part, p: fraction}
 function datosProx(k, pid) {
-  const { tarjetas, totTarj } = proyeccion(k, pid), r = n => Math.round(n * 100) / 100;
-  return { k, total: r(totTarj), tarjetas: tarjetas.filter(x => Math.abs(x.total) >= 0.005).map(x => {
+  const { tarjetas } = proyeccion(k, pid), r = n => Math.round(n * 100) / 100;
+  const importes = sumarMonedas(tarjetas);
+  return { k, total: r(importes.ars), usd: r(importes.usd), tarjetas: tarjetas.filter(x => Math.abs(x.total) >= 0.005 || x.usd).map(x => {
     const mes = state.meses[k], porFecha = (a, b) => a.f.localeCompare(b.f) || b.m - a.m;
     const grupos = x.real
       ? [{ tit: '', xs: mes.gastos.filter(g => g.tarjeta === x.t && fracDe(g, pid)).map(g => ({ f: g.fecha || '', d: g.desc, c: g.cuota ? 'cuota ' + g.cuota : '', m: r(montoPesos(g, mes) * fracDe(g, pid)), p: fracDe(g, pid) })).sort(porFecha) }]
-      : [['Compras nuevas', 'nuevos'], ['Cuotas que ya venían', 'cuotas'], ['Todos los meses · estimados', 'repetidos']].map(([tit, g]) => ({ tit, xs: x[g].filter(y => !y.fuera).map(y => ({ f: g === 'repetidos' ? '' : y.fecha || '', d: y.d || y.desc, c: g === 'repetidos' ? 'Estimado según el último resumen' : y.c || '', m: r(y.monto), p: y.parte || 1 })).sort(porFecha) })).filter(g => g.xs.length);
-    return { t: x.t, real: x.real, total: r(x.total), grupos };
+      : [['Compras nuevas', 'nuevos'], ['Cuotas que ya venían', 'cuotas'], ['Todos los meses · estimados', 'repetidos']].map(([tit, g]) => ({ tit, xs: x[g].filter(y => !y.fuera).map(y => ({ f: g === 'repetidos' ? '' : y.fecha || '', d: y.d || y.desc, c: g === 'repetidos' ? 'Estimado según el último resumen' : y.c || '', m: r(y.ars ?? y.monto), ...(y.usd ? {usd:r(y.usd)} : {}), p: y.parte || 1 })).sort(porFecha) })).filter(g => g.xs.length);
+    return { t: x.t, real: x.real, total: r(x.ars ?? x.total), ...(x.usd ? {usd:r(x.usd)} : {}), grupos };
   }) };
 }
 function textoProx(k, pid) {
@@ -1277,10 +1363,10 @@ function textoProx(k, pid) {
   let t = `Gastos de ${nombre(pid)} – ${mesNombre(k)}${est ? ' (estimado)' : ''}\n`;
   for (const x of d.tarjetas) {
     t += `\n*${x.t.toUpperCase()}*${x.real ? '' : ' (todavía sin resumen)'}\n`;
-    for (const g of x.grupos) t += (g.tit ? `_${g.tit}_\n` : '') + g.xs.map(y => `• ${y.f ? fechaCorta(y.f) + ' ' : ''}${y.d}${y.c ? ` (${y.c})` : ''}: ${$(y.m)}${y.p < 0.999 ? ` (tu parte de ${$(y.m / y.p)})` : ''}\n`).join('');
-    t += `Subtotal ${x.t}: ${$(x.total)}\n`;
+    for (const g of x.grupos) t += (g.tit ? `_${g.tit}_\n` : '') + g.xs.map(y => `• ${y.f ? fechaCorta(y.f) + ' ' : ''}${y.d}${y.c ? ` (${y.c})` : ''}: ${monedaProx(y.m,y.usd)}${y.p < 0.999 ? ` (tu parte de ${monedaProx(y.m / y.p,(y.usd || 0)/y.p)})` : ''}\n`).join('');
+    t += `Subtotal ${x.t}: ${monedaProx(x.total,x.usd)}\n`;
   }
-  return t + `\n*TOTAL${est ? ' HASTA AHORA' : ''}: ${$(d.total)}*`;
+  return t + `\n*TOTAL${est ? ' HASTA AHORA' : ''}: ${monedaProx(d.total,d.usd)}*`;
 }
 // The first month with a card statement still to come
 function mesBaseProx() {
@@ -1293,13 +1379,13 @@ async function copiarProx(k, pid, ev) {
 }
 // Tapping someone shows only theirs: the total, the detail and what can be sent. xs: [{p, total}]
 function tiraTotales(xs, campo, mesCopia) {
-  return `<div class="personas" role="group" aria-label="Elegir persona">${xs.map(({ p, total }) => { const on = ui[campo] === p.id; return `<div class="persw"><button class="pers ${on ? 'on' : ''}" aria-pressed="${on}" onclick="elegirTira('${campo}','${on ? '' : p.id}')"><span class="n">${esc(p.nombre)}${p.id === state.principal ? ' (yo)' : ''}${linkDe(p.id) && campo === 'proxPers' ? ic('link') : ''}</span><b>${$0(total)}</b></button>${mesCopia && total > 0.5 ? botonCopiar(p, `copiarProx('${mesCopia}','${p.id}',event)`) : ''}</div>`; }).join('')}</div>`;
+  return `<div class="personas" role="group" aria-label="Elegir persona">${xs.map(({ p, total, monedas }) => { const on = ui[campo] === p.id; return `<div class="persw"><button class="pers ${on ? 'on' : ''}" aria-pressed="${on}" onclick="elegirTira('${campo}','${on ? '' : p.id}')"><span class="n">${esc(p.nombre)}${p.id === state.principal ? ' (yo)' : ''}${linkDe(p.id) && campo === 'proxPers' ? ic('link') : ''}</span><b>${monedas || $0(total)}</b></button>${mesCopia && (total > 0.5 || monedas?.includes("USD")) ? botonCopiar(p, `copiarProx('${mesCopia}','${p.id}',event)`) : ''}</div>`; }).join('')}</div>`;
 }
 // Another person starts with everything in view: a filter left from the one before would look like "has nothing"
 function elegirTira(campo, pid) { ui[campo] = pid; ui.proxTipo = ui.proxTarj = ui.hoyTipo = ''; render(); }
 function renderProx() {
   const clas = clasificarPagos(), de = s => clas.filter(c => c.sit === s), k = ui.proxMes || mesBaseProx(), yo = state.principal, mesN = mesPalabra(k);
-  const revisar = de('revisar'), porP = personasOrden().map(x => ({ p: x, pr: proyeccion(k, x.id, clas) })).filter(x => x.p.id === yo || x.pr.totTarj > 0.5 || linkDe(x.p.id));
+  const revisar = de('revisar'), porP = personasOrden().map(x => ({ p: x, pr: proyeccion(k, x.id, clas) })).filter(x => x.p.id === yo || x.pr.totTarj > 0.5 || x.pr.tarjetas.some(t => t.usd) || linkDe(x.p.id));
   if (ui.proxPers === undefined) ui.proxPers = yo;   // starts with mine; '' is everybody
   if (ui.proxPers && !porP.some(x => x.p.id === ui.proxPers)) ui.proxPers = '';
   const pid = ui.proxPers, suyos = porP.filter(x => !pid || x.p.id === pid), tarjetas = porP[0].pr.tarjetas.length ? porP[0].pr.tarjetas : (porP.find(x => x.pr.tarjetas.length) || porP[0]).pr.tarjetas;
@@ -1312,15 +1398,15 @@ function renderProx() {
   const vis = ui.proxTipo ? tipo(ui.proxTipo) : base, cuantos = g => { const n = tipo(g).length; return n ? `${n}` : ''; };
 
   const quien = !pid ? 'Todos van a pagar' : pid === yo ? 'Vas a pagar' : esc(nombre(pid)) + ' va a pagar';
-  let h = lider(`${quien} de tarjetas en ${mesN}`, (estimado && total ? '≈ ' : '') + $0(total), estimado ? '<span class="tag est">estimado</span> Todavía no incluye impuestos ni lo que se compre hasta el cierre.' : 'Según los resúmenes ya cargados.');
-  h += tiraTotales(porP.map(x => ({ p: x.p, total: x.pr.totTarj })), 'proxPers', k) + alertaCuotas(clas);
+  let h = lider(`${quien} de tarjetas en ${mesN}`, (estimado && total ? '≈ ' : '') + mostrarMonedas(suyos.flatMap(s => s.pr.tarjetas)), estimado ? '<span class="tag est">estimado</span> Todavía no incluye impuestos ni lo que se compre hasta el cierre.' : 'Según los resúmenes ya cargados.');
+  h += tiraTotales(porP.map(x => ({ p: x.p, total: x.pr.totTarj, monedas: mostrarMonedas(x.pr.tarjetas) })), 'proxPers', k) + alertaCuotas(clas);
   if (revisar.length) h += `<div class="card"><h2>Para revisar <span class="sub">${revisar.length} pago${revisar.length === 1 ? '' : 's'} que todavía no ${revisar.length === 1 ? 'se cuenta' : 'se cuentan'}</span></h2>${revisar.map(filaPago).join('')}</div>`;
 
   const orden = (a, b) => b.fecha.localeCompare(a.fecha) || b.monto - a.monto, linea = x => renglon({ ...x, fechaCompra: x.tipo === 'repetidos' ? '' : x.fecha, tag: x.t, meta: [x.nota, pid ? '' : x.per.nombre] });
   const grupo = (g, t, campo) => { const xs = vis.filter(x => x.tipo === g); return xs.length ? `<div class="dia"><span>${t}</span></div>` + corta(campo, xs.sort(g === 'repetidos' ? (a, b) => b.monto - a.monto : orden).map(linea), 10) : ''; };
   let lista = '';
-  if (todos.length) lista = `<div class="card"><div class="cab"><h2>De qué se compone <span class="sub">${vis.length} gasto${vis.length === 1 ? '' : 's'} · ${$0(suma(vis))} · tocá una parte para filtrar, o una compra para editarla</span></h2>${pid ? `<button class="small ghost" onclick="copiarProx('${k}','${pid}',event)" title="Copiar el detalle para mandar">${ic('copy')}Copiar</button>` : ''}</div>
-    ${barraSeg([{ id: 'nuevos', t: 'Compras nuevas', s: cuantos('nuevos'), v: suma(tipo('nuevos')), c: '--accent-strong' }, { id: 'cuotas', t: 'Cuotas que ya venían', s: cuantos('cuotas'), v: suma(tipo('cuotas')), c: '--m-aho' }, { id: 'repetidos', t: 'Todos los meses', s: cuantos('repetidos') ? 'estimado' : '', v: suma(tipo('repetidos')), c: '--m-est' }], 'proxTipo')}
+  if (todos.length) lista = `<div class="card"><div class="cab"><h2>De qué se compone <span class="sub">${vis.length} gasto${vis.length === 1 ? '' : 's'} · ${mostrarMonedas(vis,' + ')} · tocá una parte para filtrar, o una compra para editarla</span></h2>${pid ? `<button class="small ghost" onclick="copiarProx('${k}','${pid}',event)" title="Copiar el detalle para mandar">${ic('copy')}Copiar</button>` : ''}</div>
+    ${base.some(x => x.usd) ? '<div class="leyenda">' + [['nuevos','Compras nuevas'],['cuotas','Cuotas'],['repetidos','Recurrentes']].map(([g,n]) => `<button class="${ui.proxTipo===g?'on':''}" onclick="ui.proxTipo=ui.proxTipo==='${g}'?'':'${g}';render()"><span>${n}</span><b>${mostrarMonedas(tipo(g))}</b></button>`).join('') + '</div>' : barraSeg([{ id: 'nuevos', t: 'Compras nuevas', s: cuantos('nuevos'), v: suma(tipo('nuevos')), c: '--accent-strong' }, { id: 'cuotas', t: 'Cuotas que ya venían', s: cuantos('cuotas'), v: suma(tipo('cuotas')), c: '--m-aho' }, { id: 'repetidos', t: 'Todos los meses', s: cuantos('repetidos') ? 'estimado' : '', v: suma(tipo('repetidos')), c: '--m-est' }], 'proxTipo')}
     ${tarjs.length > 1 ? `<div class="chips" style="margin-top:10px">${[['', 'Las dos tarjetas'], ...tarjs.map(t => [t, t])].map(([v, t]) => `<button class="${(ui.proxTarj || '') === v ? 'on' : ''}" aria-pressed="${(ui.proxTarj || '') === v}" onclick="ui.proxTarj='${v}';render()">${t}</button>`).join('')}</div>` : ''}
     ${vis.length ? grupo('nuevos', 'Compras nuevas', 'masNue') + grupo('cuotas', 'Cuotas que ya venían', 'masDet') + grupo('repetidos', 'Todos los meses · destildá lo que no vaya', 'masRep') : `<p class="muted">No hay gastos con este filtro. <button class="txt" onclick="ui.proxTipo=ui.proxTarj='';render()">Ver los ${todos.length}</button></p>`}</div>`;
   else if (!reales.length) lista = `<div class="card empty" style="padding:26px 16px"><p style="margin:0">Todavía no hay cuotas ni compras para ${mesN}.</p></div>`;
@@ -1330,12 +1416,12 @@ function renderProx() {
   const cierres = `<div class="tarj">${ORDEN_TARJ.filter(t => tarjetas.some(x => x.t === t) || ultimoResumen(t)).map(t => {
     const x = tarjetas.find(y => y.t === t), tot = suyos.reduce((a, s) => a + (s.pr.tarjetas.find(y => y.t === t) || { total: 0 }).total, 0), c = proximoCierre(t), v = proximoVencimiento(t), sig = x && !x.real && c && mesesEntre(ultimoResumen(t), k) === 1, f = y => (y.de === 'estimado' ? 'cerca del ' : '') + fechaCorta(y.fecha).slice(0, 5);
     if (!x) return '';
-    return `<div class="tj ${t.toLowerCase()}"><div class="t"><span>${t}</span><b>${$0(tot)}</b></div>${x.real ? '<div class="f"><span>Resumen cargado</span></div>' : sig ? `<div class="f"><span>${c.fecha < hoyISO() ? 'Cerró' : 'Cierra'}</span><span>${f(c)}</span></div><div class="f"><span>Vence</span><span>${f(v)}</span></div>
+    return `<div class="tj ${t.toLowerCase()}"><div class="t"><span>${t}</span><b>${mostrarMonedas(suyos.flatMap(s => s.pr.tarjetas.filter(y => y.t === t)))}</b></div>${x.real ? '<div class="f"><span>Resumen cargado</span></div>' : sig ? `<div class="f"><span>${c.fecha < hoyISO() ? 'Cerró' : 'Cierra'}</span><span>${f(c)}</span></div><div class="f"><span>Vence</span><span>${f(v)}</span></div>
       ${ui.editaFechas === t ? `<div class="f"><label for="cie${t}">Cierre</label><input type="date" id="cie${t}" value="${c.fecha}" onchange="fijarCierre('${t}',this.value)"></div><div class="f"><label for="ven${t}">Vencimiento</label><input type="date" id="ven${t}" value="${v.fecha}" onchange="fijarVence('${t}',this.value)"></div>` : ''}<button class="txt" onclick="ui.editaFechas='${ui.editaFechas === t ? '' : t}';render()">${ui.editaFechas === t ? 'Listo' : 'Corregir fechas'}</button>` : '<div class="f"><span>Cuotas y gastos de todos los meses</span></div>'}</div>`; }).join('')}</div>`;
   const sub = (tit, xs) => xs.length ? plegable('s-' + tit, `${tit} <span class="muted">${xs.length}</span>`, xs.map(filaPago).join(''), 'subpleg') : '';
   const otros = sub('Ya están en un resumen', de('unido')) + sub('Pagados con otra tarjeta', de('otra')) + sub('De meses sin resumen cargado', de('viejo'));
   h += `<div class="split2"><div><div class="card"><h2>Por tarjeta <span class="sub">${pid === yo ? 'tu parte' : pid ? 'la parte de ' + esc(nombre(pid)) : 'todas las personas'}</span></h2>${cierres}</div>${lista}${otros ? plegable('masProx', 'Avisos que no se cuentan acá', otros) : ''}</div>
-    <div class="rail">${cardLinks(porP, k)}${cardCompromisos(pid || yo)}</div></div>`;
+    <div class="rail">${registroDolar(k)}${cardLinks(porP, k)}${cardCompromisos(pid || yo)}</div></div>`;
   if (!buzon.actualizado) h += `<p class="muted chico">Para que las compras nuevas se sumen solas, conectá la detección en <button class="txt" onclick="irA('hoy')">Gastos directos</button>.</p>`;
   return h;
 }
@@ -1459,7 +1545,7 @@ function vistaDe(pid) {
   function periodo(k, resumen) {
     const d = datosProx(k, pid), mes = state.meses[k];
     const tarjetas = d.tarjetas.filter(x => !resumen || x.real);
-    const vista = { mes: mesNombre(k), total: d.total, tarjetas, fechas: tarjetas.map(x => fechasTarjeta(x.t, k)).filter(Boolean) };
+    const vista = { mes: mesNombre(k), total: d.total, ...(!resumen && d.usd ? {usd:d.usd} : {}), tarjetas, fechas: tarjetas.map(x => fechasTarjeta(x.t, k)).filter(Boolean) };
     if (resumen) {
       const e = estadoPago(mes, pid, totalesPorTarjeta(mes));
       vista.total = e.deuda;
@@ -2017,7 +2103,7 @@ function renderMes(mk) {
       <select aria-label="Categoría para los elegidos" onchange="cambiarVarios('${mk}','cat',this.value)"><option value="_">Poner categoría…</option>${opcionesCat(null).replace(' selected', '')}</select>
       <select aria-label="Persona para los elegidos" onchange="cambiarVarios('${mk}','de',this.value)"><option value="_">Pasar a…</option>${personasOrden().map(p => `<option value="${p.id}">${esc(p.nombre)}</option>`).join('')}<option value="${NO_CONTAR}">— No contar</option></select>
       ${elegidos.length < gs.length ? `<button class="small ghost" onclick="ui.sel=Object.fromEntries(filtrarMovs(state.meses['${mk}']).map(g=>[g.id,true]));render()">Elegir los ${gs.length}</button>` : ''}<button class="small ghost" onclick="ui.sel={};ui.selModo=false;render()">${ic('x')}Soltar</button></div>` : '';
-  return fechasTarjetas(mes) + tiraPersonas(mk, mes, tot, porT) + (fp ? fichaPersona(mk, mes, fp, tot, porT) : '') + `<div class="split2"><div>${cuadroControl(mk)}${lista}</div><div class="rail">${cardCatMes(mk)}${manual}${resumenes}</div></div>${barra}`;
+  return fechasTarjetas(mes) + tiraPersonas(mk, mes, tot, porT) + (fp ? fichaPersona(mk, mes, fp, tot, porT) : '') + `<div class="split2"><div>${cuadroControl(mk)}${lista}</div><div class="rail">${cardCatMes(mk)}${manual}${registroDolar(mk)}${resumenes}</div></div>${barra}`;
 }
 function elegirMov(id, si) { ui.sel = ui.sel || {}; if (si) ui.sel[id] = true; else delete ui.sel[id]; render(); }
 // The same change for every movement picked. Each one is remembered as if it had been changed by hand
@@ -3030,7 +3116,7 @@ function recuperarDescartada() {
   if (!confirm('Esto reemplaza los datos actuales por la copia que se descartó. Los actuales quedan guardados como descartados, por si te arrepentís. ¿Seguir?')) return;
   const actual = state; state = x.data; guardarDescartada(actual); save(); refrescarConfig(); toast('Copia recuperada ✓');
 }
-const hayDatos = () => Object.keys(state.meses).length > 0 || (state.viajes || []).length > 0 || Object.keys(state.presu?.valores || {}).length > 0;
+const hayDatos = () => (state.lotesUSD || []).length > 0 || Object.keys(state.meses).length > 0 || (state.viajes || []).length > 0 || Object.keys(state.presu?.valores || {}).length > 0;
 // The account just connected has no data file and this device already has data: never copy it there without asking.
 function preguntarCuentaNueva() {
   return new Promise(res => {
