@@ -32,6 +32,8 @@ summary:focus-visible { outline: 2px solid var(--nue); outline-offset: 2px; bord
 .mov { display:flex; justify-content:space-between; gap:8px; padding:6px 0 }
 .mov b { white-space:nowrap }
 progress { width:100%; accent-color:var(--cuo); height:9px }
+.grande, .fila b, summary b { overflow-wrap:anywhere; white-space:normal; }
+.fila b, summary b { text-align:right; max-width:58%; }
 </style></head><body><main id="m"><p class="muted">Cargando…</p></main>
 <script>
 // Read only. The link carries, after the #, where the data is and the secret key: that part never reaches the site.
@@ -48,7 +50,13 @@ function fechas(xs) {
 }
 // What the total is made of, in the same colours as the app
 const COLOR = [[/nueva/i, '--nue'], [/cuota/i, '--cuo'], [/mes/i, '--mes']];
+function importe(x, divisor = 1) {
+  const ars = (x.m ?? x.total) / divisor;
+  if (!x.usd) return plata(ars);
+  return (ars ? plata(ars) + ' + ' : '') + 'USD ' + (x.usd / divisor).toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2});
+}
 function partes(d) {
+  if (d.usd || d.tarjetas.some(t => t.usd)) return [];
   const t = {};
   for (const x of d.tarjetas) for (const g of x.grupos) { const n = (g.tit || 'Según el resumen').replace(/\s*\(.*\)$/, ''); t[n] = (t[n] || 0) + g.xs.reduce((a, y) => a + y.m, 0); }
   const xs = Object.entries(t).filter(x => x[1] > 0.005); if (xs.length < 2) return [];
@@ -88,12 +96,12 @@ function pintar(datos, indice = 0) {
     m.append(caja);
   } else {
     const est = nuevo || d.tarjetas.some(t => !t.real);
-    m.append(el('div', '', d.mes + (est ? ' · Estimado' : ' · Resumen')), el('div', 'grande', plata(d.total)));
+    m.append(el('div', '', d.mes + (est ? ' · Estimado' : ' · Resumen')), el('div', 'grande', importe(d)));
     if (est) m.append(el('p', 'est', 'Puede cambiar con el resumen. No se suma al saldo a pagar.'));
   }
   m.append(...partes(d), fechas(d.fechas || []));
   for (const t of d.tarjetas) {
-    const c = el('details', 'card', el('summary', '', el('span', t.t === 'Visa' ? 'visa' : 'mastercard', t.t), el('b', '', plata(t.total)))); c.open = true;
+    const c = el('details', 'card', el('summary', '', el('span', t.t === 'Visa' ? 'visa' : 'mastercard', t.t), el('b', '', importe(t)))); c.open = true;
     if (real) {
       const pago = d.pagos.filter(p => p.t === t.t).reduce((s,p) => s + p.monto, 0);
       const resto = t.total - pago;
@@ -102,8 +110,8 @@ function pintar(datos, indice = 0) {
     for (const g of t.grupos) {
       if (g.tit) c.append(el('h2', '', g.tit));
       for (const x of g.xs.slice().sort((a, b) => (b.f || '').localeCompare(a.f || '') || b.m - a.m)) {
-        const meta = [x.c, x.p < 0.999 ? 'tu parte de ' + plata(x.m / x.p) : ''].filter(Boolean).join(' · ');
-        c.append(el('div', 'fila', el('div', '', ...(x.f ? [el('div', 'fechaCompra', fecha(x.f))] : []), el('div', '', x.d), ...(meta ? [el('div', 'muted', meta)] : [])), el('b', '', plata(x.m))));
+        const meta = [x.c, x.p < 0.999 ? 'tu parte de ' + importe(x, x.p) : ''].filter(Boolean).join(' · ');
+        c.append(el('div', 'fila', el('div', '', ...(x.f ? [el('div', 'fechaCompra', fecha(x.f))] : []), el('div', '', x.d), ...(meta ? [el('div', 'muted', meta)] : [])), el('b', '', importe(x))));
       }
     }
     m.append(c);
