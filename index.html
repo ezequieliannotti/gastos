@@ -341,6 +341,14 @@ body.dragging::after { content: "Soltá los PDF acá"; position: fixed; inset: 1
 .tj .t { flex-wrap: wrap; } .tj .t b { white-space: nowrap; }
 @media (min-width: 901px) { table.presu .concepto { min-width: 172px; } table.presu td.n, table.presu th.n { min-width: 88px; } }
 
+@media (max-width: 520px) {
+  #titulo { min-width: min-content; }
+  #driveBtn.estado.warnbtn .lbl { display: none !important; }
+  #driveBtn.estado.warnbtn::after { content: "Sincronizar"; font-size: 13px; }
+}
+@media (max-width: 359px) {
+  #driveBtn.estado.warnbtn::after { content: none; }
+}
 </style>
 </head>
 <body>
