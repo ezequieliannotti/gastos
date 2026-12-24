@@ -22,6 +22,7 @@ h1 { font-size: 16px; margin: 0; font-weight: 600; } h2 { font-size: 13px; margi
 .visa { color: var(--visa); } .mastercard { color: var(--master); }
 summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; margin: -6px 0; cursor: pointer; font-weight: 700; list-style: none; } summary::-webkit-details-marker { display: none; } summary::before { content: "▸"; color: var(--muted); } details[open] > summary::before { content: "▾"; } summary span { flex: 1; } summary b { font-size: 17px; }
 summary:focus-visible { outline: 2px solid var(--nue); outline-offset: 2px; border-radius: 8px; }
+.fechaCompra { font-size:14px; font-weight:650; color:var(--visa); margin-bottom:3px; }
 .fila { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--border); }
 .fila b { white-space: nowrap; font-weight: 600; } .fila div { min-width: 0; overflow-wrap: anywhere; }
 .meses { display:flex; gap:6px; margin:16px 0 22px; flex-wrap:wrap }
@@ -101,8 +102,8 @@ function pintar(datos, indice = 0) {
     for (const g of t.grupos) {
       if (g.tit) c.append(el('h2', '', g.tit));
       for (const x of g.xs.slice().sort((a, b) => (b.f || '').localeCompare(a.f || '') || b.m - a.m)) {
-        const meta = [fecha(x.f), x.c, x.p < 0.999 ? 'tu parte de ' + plata(x.m / x.p) : ''].filter(Boolean).join(' · ');
-        c.append(el('div', 'fila', el('div', '', el('div', '', x.d), el('div', 'muted', meta)), el('b', '', plata(x.m))));
+        const meta = [x.c, x.p < 0.999 ? 'tu parte de ' + plata(x.m / x.p) : ''].filter(Boolean).join(' · ');
+        c.append(el('div', 'fila', el('div', '', ...(x.f ? [el('div', 'fechaCompra', fecha(x.f))] : []), el('div', '', x.d), ...(meta ? [el('div', 'muted', meta)] : [])), el('b', '', plata(x.m))));
       }
     }
     m.append(c);
