@@ -1326,7 +1326,7 @@ function renderProx() {
 function cardLinks(porP, k) {
   const xs = porP.filter(x => x.p.id !== state.principal); if (!xs.length) return '';
   const con = xs.filter(x => linkDe(x.p.id)).length, l = state.links || {}, est = linksError ? `<span class="bad">No se pudieron actualizar: ${esc(linksError)}</span>` : l.sucio ? '<span class="bad">Hay cambios sin enviar</span>' : linksHora ? `actualizados a las ${linksHora.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}` : 'se actualizan solos cuando abrís esta página';
-  return `<div class="card" id="linksCard"><div class="cab"><h2>Compartir por link <span class="sub">${con ? est : 'cada persona ve solo sus gastos del próximo mes, sin tus notas'}</span></h2>${con ? '<button class="small ghost" id="linksBtn" onclick="actualizarLinks()">Actualizar</button>' : ''}</div>
+  return `<div class="card" id="linksCard"><div class="cab"><h2>Compartir por link <span class="sub">${con ? est : 'cada persona ve su saldo, pagos y próximos gastos, sin tus notas'}</span></h2>${con ? '<button class="small ghost" id="linksBtn" onclick="actualizarLinks()">Actualizar</button>' : ''}</div>
     ${xs.map(({ p }) => { const si = linkDe(p.id); return `<div class="prow"><span class="rtxt"><span>${esc(p.nombre)}</span><span class="mmeta">${si ? '<span class="ok">● Link activo</span>' : 'Sin link'}</span></span><span class="acc">${si ? `<button class="ghost" title="Ver, copiar o anular el link" aria-label="Opciones del link de ${esc(p.nombre)}" onclick="abrirLink('${p.id}',event)">${ic('more')}</button><button class="small ghost" onclick="copiarLink('${p.id}')">${ic('copy')}Copiar link</button><button class="small" onclick="mandarLink('${p.id}')">Mandar</button>` : `<button class="ghost" title="Copiar el detalle como texto" aria-label="Copiar detalle de ${esc(p.nombre)}" onclick="copiarProx('${k}','${p.id}',event)">${ic('copy')}</button><button class="small" onclick="abrirLink('${p.id}',event)">${ic('link')}Crear</button>`}</span></div>`; }).join('')}</div>`;
 }
 // Gastos directos: what already left the account (QR, debit, transfers), outside any card statement.
@@ -1429,14 +1429,45 @@ async function copiarLector(cual) {
 }
 
 // ===== LINKS PARA COMPARTIR =====
-// Each person can get a secret link to a read-only page (ver.html) with only their next month. The figures are sent
+// Each person can get a secret link to a read-only page (ver.html) with their statements and forecast. The figures are sent
 // to a second Apps Script of the user (links.gs) that has no access to mails, Drive or payments.
 // state.links = { id: deployment, clave, base: address of ver.html, de: {person: key of the link}, sucio: a change not sent yet }
 let linksTimer = null, linksHora = null, linksEnviado = '', linksError = '', linksEnviando = null;
 const claveAzar = () => [...crypto.getRandomValues(new Uint8Array(20))].map(b => b.toString(16).padStart(2, '0')).join('');
 const linksCfg = () => state.links = { de: {}, ...(state.links || {}) };
 const linkDe = pid => { const l = state.links || {}; return l.id && l.base && l.de && l.de[pid] ? `${l.base}#${l.id}.${l.de[pid]}` : ''; };
-const vistaDe = pid => { const d = datosProx(mesBaseProx(), pid); return { nombre: nombre(pid), mes: mesNombre(d.k), total: d.total, fechas: d.tarjetas.map(x => fechasTarjeta(x.t, d.k)).filter(Boolean), tarjetas: d.tarjetas }; };
+function vistaDe(pid) {
+  const ultimo = mesesOrden().filter(k => Object.keys(state.meses[k].resumenes).length).pop();
+  const proximo = ultimo ? sumarMes(ultimo, 1) : mesBaseProx();
+  function periodo(k, resumen) {
+    const d = datosProx(k, pid), mes = state.meses[k];
+    const tarjetas = d.tarjetas.filter(x => !resumen || x.real);
+    const vista = { mes: mesNombre(k), total: d.total, tarjetas, fechas: tarjetas.map(x => fechasTarjeta(x.t, k)).filter(Boolean) };
+    if (resumen) {
+      const e = estadoPago(mes, pid, totalesPorTarjeta(mes));
+      vista.total = e.deuda;
+      vista.pagado = e.cobrado;
+      vista.saldo = e.falta;
+      vista.favor = e.aFavor;
+      vista.parcial = ORDEN_TARJ.some(t => ultimoResumen(t) && !mes.resumenes[t]);
+      vista.pagos = Object.entries((mes.pagos || {})[pid] || {}).flatMap(([t, xs]) =>
+        xs.map(p => ({ t, monto: p.monto, fecha: p.fecha || '' })));
+    }
+    return vista;
+  }
+  const periodos = [];
+  if (ultimo) {
+    const anterior = sumarMes(ultimo, -1);
+    if (state.meses[anterior]) {
+      const a = periodo(anterior, true);
+      if (anterior === mesHoy() && (a.saldo >= 0.005 || a.pagado)) periodos.push(a);
+    }
+    periodos.push(periodo(ultimo, true));
+  }
+  periodos.push(periodo(proximo, false));
+  const [principal, ...otros] = periodos;
+  return { nombre: nombre(pid), ...principal, otros };
+}
 
 function programarLinks() {
   const l = state.links;
@@ -1487,10 +1518,10 @@ function abrirLink(pid, ev) {
       <li>Copiá la <b>URL de la aplicación web</b> y pegala acá:<input type="text" inputmode="url" id="linkUrl" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec" style="width:100%;margin-top:6px;font-size:16px"></li>
     </ol><p class="bad" id="linkErr" role="alert"></p>
     <div class="toolbar"><span class="sp"></span>${cerrar}<button class="primary" id="linkBtn" onclick="conectarLinks('${pid}')">Conectar</button></div>`
-  : !link ? `<p>Con el link, ${n} ve <b>solo sus gastos</b> del próximo mes: el total, cada tarjeta y el detalle. No ve lo de los demás, ni tus notas, ni puede cambiar nada.</p>
+  : !link ? `<p>Con el link, ${n} ve <b>su saldo, pagos y vencimientos</b> y, por separado, los gastos del próximo mes. No ve lo de los demás, ni tus notas, ni puede cambiar nada.</p>
     <p class="muted">Cualquiera que tenga el link puede verlo. Lo podés anular cuando quieras.</p>${l.base ? '' : '<p class="bad">Abrí la página desde internet para crear el primer link.</p>'}<p class="bad" id="linkErr" role="alert"></p>
     <div class="toolbar"><span class="sp"></span>${cerrar}<button class="primary" id="linkBtn" ${l.base ? '' : 'disabled'} onclick="crearLink('${pid}')">Crear el link</button></div>`
-  : `<p class="muted">Mandáselo una sola vez: siempre muestra lo último. Se actualiza cuando vos abrís esta página.</p>
+  : `<p class="muted">El mismo link muestra su saldo, pagos y próximos gastos. Se actualiza cuando vos abrís esta página.</p>
     <p style="margin:0 0 10px"><span id="linkHora">${linksHora ? '✓ Datos enviados a las ' + linksHora.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : 'Todavía no se enviaron los datos desde que abriste la página.'}</span> <button class="small" id="linkBtn" onclick="actualizarLink('${pid}')">Actualizar ahora</button></p>
     <input type="text" readonly aria-label="Link de ${n}" value="${esc(link)}" onclick="this.select();this.setSelectionRange(0,this.value.length)" style="width:100%">
     <p class="bad" id="linkErr" role="alert">${esc(linksError)}</p>
@@ -1532,7 +1563,7 @@ async function anularLink(pid) {
 }
 async function mandarLink(pid) {
   const url = linkDe(pid);
-  if (navigator.share && esCelu()) { try { await navigator.share({ title: 'Tus gastos del próximo mes', url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  if (navigator.share && esCelu()) { try { await navigator.share({ title: 'Tu saldo y próximos gastos', url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
   copiarLink(pid);
 }
 async function copiarLink(pid) {
@@ -1869,7 +1900,7 @@ function fichaPersona(mk, mes, pid, tot, porT) {
   return `<div class="card"><div class="cab"><h2>${esc(p.nombre)}${esYo ? ' (yo)' : ''} <span class="sub">${$(tot[pid] || 0)} en ${mesNombre(mk).toLowerCase()}${!esYo && e.deuda > 0.005 ? ` · ${e.todo ? `pagó todo${e.aFavor >= 0.5 ? `, a favor ${$0(e.aFavor)}` : ''}` : e.parte ? `pagó ${$0(e.cobrado)}, falta ${$0(e.falta)}` : 'todavía no pagó'}` : ''}</span></h2><button class="iconbtn ghost" aria-label="Cerrar" onclick="filtrar('${pid}')">${ic('x')}</button></div>
     ${ordenTarjetas(Object.keys(porT[pid] || {})).filter(t => Math.abs(porT[pid][t]) >= 0.005).map(t => { const m = porT[pid][t], falta = !esYo && m > 0 ? faltaTarjeta(mes, pid, t, m) : 0, ps = esYo ? [] : pagosDe(mes, pid, t);
       return `<div class="lrow"><span class="lnom"><span class="tag ${t.toLowerCase()}">${nombreTarjeta(t)}</span> <span class="num">${$(m)}</span>${ps.length ? `<div class="mmeta">${falta >= 0.005 ? `pagó ${$0(ps.reduce((a, x) => a + x.monto, 0))} · falta ${$0(falta)}` : falta <= -0.5 ? `a favor ${$0(-falta)}` : 'pagado'}</div>` : ''}</span>${!esYo && m > 0 ? `<button class="small ${falta >= 0.005 ? '' : 'ghost'}" onclick="abrirPagos('${mk}','${pid}','${t}')">${falta >= 0.005 ? 'Anotar pago' : '✓ Pagado'}</button>` : ''}</div>`; }).join('')}
-    <div class="toolbar" style="margin:12px 0 0"><button class="small" onclick="copiarPersona('${mk}','${pid}',event)">${ic('copy')}Copiar detalle</button>${esYo ? '' : botonLink(pid, linkDe(pid) ? 'Link de su próximo mes' : 'Crear link')}<button class="small ghost" onclick="abrirEvolucion('${pid}')">${ic('chart')}Evolución</button></div></div>`;
+    <div class="toolbar" style="margin:12px 0 0"><button class="small" onclick="copiarPersona('${mk}','${pid}',event)">${ic('copy')}Copiar detalle</button>${esYo ? '' : botonLink(pid, linkDe(pid) ? 'Link de saldo y gastos' : 'Crear link')}<button class="small ghost" onclick="abrirEvolucion('${pid}')">${ic('chart')}Evolución</button></div></div>`;
 }
 function filaMov(mk, g, mes, fp) {
   const m = montoPesos(g, mes), tit = g.titular === 'IMPUESTOS' || g.auto === g.de ? '' : g.titular ? g.titular.replace(/[^\s]+/g, w => w[0] + w.slice(1).toLowerCase()) : '', rk = cambiado(g) && reglaKey(g.tarjeta, g), id = `'${mk}','${g.id}'`, sel = (ui.sel || {})[g.id];
@@ -2165,7 +2196,7 @@ function dibujarStatsTarj() {
 </script>
 <script type="text/plain" id="linksGs">
 // "Links para compartir" de Gastos de Tarjetas.
-// Muestra a cada persona, con su link secreto, solo su próximo mes. Es un programa aparte a propósito:
+// Muestra a cada persona, con su link secreto, sus resúmenes y proyección. Es un programa aparte a propósito:
 // no lee tus mails, tu Drive ni Mercado Pago. Solo guarda lo que tu página le manda.
 var CLAVE = '__CLAVE__';   // con esta clave tu página puede actualizar los links: no la compartas
 
