@@ -1949,7 +1949,7 @@ function celdaPresu(k, f, cls) {
 function filaMensual(k, f) {
   const cp = copiaDe(k, f), nota = notaPresu(k, f.id), man = valorManual(k, f.id), ed = ui.presuEdita, au = f.auto && man === null;
   const est = au && autoTarjeta(k, f.auto) === null && estimadoTarjeta(k, f.auto) !== null;
-  return `<div class="lrow ${cp ? 'copiada' : ''}"><div class="lnom">${ed ? `<input type="text" value="${esc(f.nombre)}" aria-label="Nombre" onchange="renombrarFila('${f.id}',this.value)" style="width:100%">` : esc(f.nombre)}${f.auto ? ` <span class="tag ${est ? 'est' : 'mem'}">${est ? 'estimado' : man !== null ? 'a mano' : 'automático'}</span>` : ''}${selectCatFila(f)}</div>
+  return `<div class="lrow ${cp ? 'copiada' : ''}"><div class="lnom">${ed ? `<input type="text" value="${esc(f.nombre)}" aria-label="Nombre" onchange="renombrarFila('${f.id}',this.value)" style="width:100%">` : esc(f.nombre)}${f.auto ? ` <span class="tag ${est ? 'est' : 'mem'}">${est ? 'estimado' : man !== null ? 'a mano' : 'automático'}</span>` : ''}${selectCatFila(f)}${ed ? selectFijo(f) : ''}</div>
     ${ed ? `<button class="small ghost" aria-label="Subir ${esc(f.nombre)}" onclick="moverFila('${f.id}',-1)">↑</button><button class="small ghost" aria-label="Bajar ${esc(f.nombre)}" onclick="moverFila('${f.id}',1)">↓</button>${f.auto ? '' : `<button class="small ghost danger" aria-label="Borrar ${esc(f.nombre)}" onclick="borrarFila('${f.id}')">${ic('x')}</button>`}`
       : `${celdaPresu(k, f, 'lval')}<button class="small ghost lnotabtn ${nota ? 'on' : ''}" title="Nota" aria-label="Nota de ${esc(f.nombre)}" onclick="abrirNotaPresu('${k}','${f.id}')">${ic('note')}</button>`}</div>${nota ? `<div class="nota lnota" onclick="abrirNotaPresu('${k}','${f.id}')">${esc(nota)}</div>` : ''}`;
 }
@@ -1969,12 +1969,13 @@ function renderMensual() {
   };
   const abierto = (id, def) => ((ui.presuAb || {})[id] ?? def) ? 'open' : '';
   const grupo = (id, tit, fs, color, def, pie = '') => fs.length || pie ? `<details class="pleg subpleg grupo" ${abierto(id, def)} ontoggle="(ui.presuAb=ui.presuAb||{})['${id}']=this.open"><summary>${tit} <span class="muted">${fs.length || ''}</span><b class="${color}">${$0(suma(fs))}</b></summary>${cuerpo(id, fs)}${pie}</details>` : '';
-  const mas = (tipo, txt) => `<div class="ladd"><button class="small ghost" onclick="agregarFila('${tipo}')">${ic('plus')}${txt}</button></div>`;
-  const gs = filas('gasto'), tj = gs.filter(f => ORDEN_TARJ.includes(f.auto)), dir = gs.filter(f => (f.auto && !tj.includes(f)) || f.id === state.filaPeajes), fijos = gs.filter(f => !tj.includes(f) && !dir.includes(f)), ing = filas('ingreso');
-  h += `<div class="split2"><div><div class="card"><div class="cab"><h2>Ingresos y ahorro</h2><button class="small ghost" onclick="ui.presuEdita=!ui.presuEdita;render()">${ic(ui.presuEdita ? 'check' : 'pencil')}${ui.presuEdita ? 'Listo' : 'Editar conceptos'}</button></div>
+  const mas = (tipo, txt, fijo) => `<div class="ladd"><button class="small ghost" onclick="agregarFila('${tipo}',${!!fijo})">${ic('plus')}${txt}</button></div>`;
+  const gs = filas('gasto'), tj = gs.filter(f => ORDEN_TARJ.includes(f.auto)), dir = gs.filter(f => (f.auto && !tj.includes(f)) || f.id === state.filaPeajes), otros = gs.filter(f => !tj.includes(f) && !dir.includes(f)), fijos = otros.filter(esFijo), delMes = otros.filter(f => !esFijo(f)), ing = filas('ingreso');
+  const edit = `<button class="small ghost" onclick="ui.presuEdita=!ui.presuEdita;render()">${ic(ui.presuEdita ? 'check' : 'pencil')}${ui.presuEdita ? 'Listo' : 'Editar'}</button>`;
+  h += `<div class="split2"><div><div class="card"><div class="cab"><h2>Ingresos y ahorro</h2>${edit}</div>
       ${grupo('ing', 'Ingresos', ing, 'c-ing', true, mas('ingreso', 'Agregar ingreso'))}${grupo('aho', 'Ahorro e inversión', filas('ahorro'), 'c-aho', true, mas('ahorro', 'Agregar ahorro'))}</div>
-    <div class="card"><h2>Gastos <span class="sub">las tarjetas y los pagos detectados se completan solos; si escribís un monto, se usa el tuyo</span></h2>
-      ${grupo('tj', 'Tarjetas de crédito, mi parte', tj, 'c-gas', true)}${grupo('dir', 'QR, transferencias y peajes', dir, 'c-gas', true)}${grupo('fij', 'Gastos fijos y otros', fijos, 'c-gas', true, mas('gasto', 'Agregar gasto'))}
+    <div class="card"><div class="cab"><h2>Gastos <span class="sub">las tarjetas y los pagos detectados se completan solos; si escribís un monto, se usa el tuyo</span></h2>${edit}</div>
+      ${grupo('tj', 'Tarjetas de crédito, mi parte', tj, 'c-gas', true)}${grupo('dir', 'QR, transferencias y peajes', dir, 'c-gas', true)}${grupo('fij', 'Gastos fijos', fijos, 'c-gas', true, mas('gasto', 'Agregar gasto fijo', true))}${grupo('var', 'Gastos del mes', delMes, 'c-gas', true, mas('gasto', 'Agregar gasto del mes'))}
       <div class="toolbar" style="margin:12px 0 0"><button class="small" onclick="copiarMesAnterior('${k}')">${ic('copy')}Copiar lo que falte de ${mesPalabra(kA)}</button></div></div></div>`;
   const cats = listaCats(gastoPorCategoria(k)), ingX = ing.map(f => ({ n: f.nombre, v: valorPresu(k, f), partes: [{ v: valorPresu(k, f), c: '--m-ing' }] })).filter(x => x.v).sort((x, y) => y.v - x.v);
   h += `<div class="rail">${t.ingreso ? `<div class="card"><h2>A dónde va lo que entra</h2>${barraSeg([{ t: 'Gastos', v: t.gasto, c: '--m-gas' }, { t: 'Ahorro', v: t.ahorro, c: '--m-aho' }, { t: t.queda >= 0 ? 'Saldo libre' : 'Te pasaste', v: Math.abs(t.queda), c: t.queda >= 0 ? '--m-ing' : '--m-est' }])}</div>` : ''}
@@ -4112,14 +4113,20 @@ function aniosPresu() {
   Object.keys(state.meses).concat(Object.keys(state.presu.valores)).forEach(k => ys.add(+k.slice(0, 4)));
   return [...ys].sort();
 }
-function agregarFila(tipo) {
-  if (tipo === 'gasto') return abrirGastoFin();
+function agregarFila(tipo, fijo) {
+  if (tipo === 'gasto') return abrirGastoFin(fijo);
   const n = prompt(tipo === 'ingreso' ? 'Nombre del ingreso (ej: Sueldo Teco):' : 'Nombre (ej: Dólar MEP, Plazo fijo):');
   if (!n || !n.trim()) return;
   state.presu.filas.push({ id: uid(), nombre: n.trim(), tipo }); save(); render();
 }
+// Fixed (hardly ever goes down) or of the month (can be cut). Until it is said for a row, it is guessed: by its name, or because it repeats
+const RE_FIJO = /\b(cuota|seguro|expensas?|alquiler|patente|luz|gas|agua|internet|cable|celular|telefono|colegio|obra social|prepaga|abl|arba|agip|monotributo|credito|hipoteca)\b/;
+const esFijo = f => typeof f.fijo === 'boolean' ? f.fijo : RE_FIJO.test(sinTildes(f.nombre)) || Object.values(state.presu.valores).filter(v => v && v[f.id]).length >= 2;
+function setFijo(id, v) { const f = state.presu.filas.find(x => x.id === id); if (!f) return; f.fijo = !!v; save(); render(); toast(`✓ ${f.nombre} pasó a ${v ? 'Gastos fijos' : 'Gastos del mes'}`); }
+const opcionesFijo = fijo => `<option value="1" ${fijo ? 'selected' : ''}>Gasto fijo</option><option value="" ${fijo ? '' : 'selected'}>Gasto del mes</option>`;
+const selectFijo = f => f.tipo === 'gasto' && !f.auto && f.id !== state.filaPeajes ? `<select class="catfila" aria-label="${esc(f.nombre)}: fijo o del mes" onchange="setFijo('${f.id}',this.value)">${opcionesFijo(esFijo(f))}</select>` : '';
 // A new expense, with everything asked at once: what, how much and its category
-function abrirGastoFin() {
+function abrirGastoFin(fijo = false) {
   const k = mesActual(), bg = document.createElement('div'); bg.className = 'modal-bg'; bg.id = 'gfin';
   bg.onclick = e => { if (e.target === bg) bg.remove(); };
   bg.innerHTML = `<form class="modal gfin" style="max-width:440px" role="dialog" aria-label="Agregar gasto" onsubmit="guardarGastoFin('${k}');return false">
@@ -4128,6 +4135,7 @@ function abrirGastoFin() {
     <datalist id="gfLista">${state.presu.filas.filter(f => f.tipo === 'gasto' && !f.auto).map(f => `<option value="${esc(f.nombre)}">`).join('')}</datalist>
     <label>Monto<input type="text" id="gfMonto" inputmode="decimal" autocomplete="off" placeholder="$" enterkeyhint="done" oninput="sugerirGastoFin()"></label>
     <label>Categoría<select id="gfCat" onchange="elegirCatFin(this)">${opcionesCat('')}</select></label>
+    <label>Tipo<select id="gfFijo" data-def="${fijo ? 1 : ''}" onchange="this.dataset.tocada='1'">${opcionesFijo(fijo)}</select></label>
     <p class="muted chico" id="gfAviso" aria-live="polite">Si lo pagaste con Visa o Mastercard no lo cargues acá: ya viene en el resumen.</p><p class="bad" id="gfErr" role="alert"></p>
     <div class="toolbar"><span class="sp"></span><button type="button" onclick="document.getElementById('gfin').remove()">Cancelar</button><button class="primary" type="submit">Agregar</button></div></form>`;
   document.body.appendChild(bg); document.getElementById('gfNom').focus();
@@ -4142,7 +4150,8 @@ const catSugerida = nom => { const f = filaParaGasto(nom); return f && f.cat ? f
 function sugerirGastoFin() {
   const k = mesActual(), v = id => document.getElementById(id), nom = v('gfNom').value, s = v('gfCat');
   if (!s.dataset.tocada) s.value = catSugerida(nom);
-  const f = filaParaGasto(nom, s.value), hay = f ? valorPresu(k, f) : 0, m = parsePlata(v('gfMonto').value);
+  const f = filaParaGasto(nom, s.value), hay = f ? valorPresu(k, f) : 0, m = parsePlata(v('gfMonto').value), fj = v('gfFijo');
+  if (!fj.dataset.tocada) fj.value = f ? (esFijo(f) ? '1' : '') : fj.dataset.def;
   v('gfErr').textContent = '';
   v('gfAviso').textContent = hay ? `Ya tenés ${f.nombre} con ${$(hay)} este mes: se suma${m ? ` y queda en ${$(hay + m)}` : ''}.` : 'Si lo pagaste con Visa o Mastercard no lo cargues acá: ya viene en el resumen.';
 }
@@ -4150,15 +4159,16 @@ function guardarGastoFin(k) {
   const v = id => document.getElementById(id).value, nom = v('gfNom').trim(), m = parsePlata(v('gfMonto')), falla = (t, id) => { document.getElementById('gfErr').textContent = t; document.getElementById(id).focus(); };
   if (!nom) return falla('Escribí en qué gastaste.', 'gfNom');
   if (Number.isNaN(m)) return falla('No entendí el monto. Escribilo como 25.000 o 25000.', 'gfMonto');
-  const f = sumarGastoFin(k, nom, m, v('gfCat'));
+  const f = sumarGastoFin(k, nom, m, v('gfCat'), !!v('gfFijo'));
   document.getElementById('gfin').remove(); save(); render();
   toast(`✓ ${f.nombre}${m ? ': ' + $(valorPresu(k, f)) + ' en ' + mesPalabra(k) : ' agregado'}${f.cat ? ' · ' + f.cat : ''}`);
 }
 // m null: only the concept, to fill it in later. On an existing row the amount adds to what is there, typed or detected
-function sumarGastoFin(k, nom, m, cat) {
+function sumarGastoFin(k, nom, m, cat, fijo) {
   let f = filaParaGasto(nom, cat);
   if (!f) state.presu.filas.push(f = { id: uid(), nombre: nom, tipo: 'gasto' });
   if (cat) f.cat = cat;
+  if (fijo !== undefined) f.fijo = fijo;
   if (m !== null) { const vs = state.presu.valores[k] = state.presu.valores[k] || {}; vs[f.id] = Math.round((valorPresu(k, f) + m) * 100) / 100; marcaCopia(k, f.id, 'ok'); }
   versionDatos++;
   return f;
