@@ -120,6 +120,8 @@ select.sincat { color: var(--warn); }
 .lider { padding: 6px 0 4px; margin-bottom: 18px; }
 .lider .que { color: var(--muted); font-size: 14px; }
 .lider .cuanto { font-size: clamp(34px, 11vw, 46px); line-height: 1.12; font-weight: 700; letter-spacing: -.035em; font-variant-numeric: tabular-nums; margin: 2px 0 4px; }
+.lider .saldoLibre { color: var(--accent-strong); }
+.lider .pctLibre { display:block; font-size:16px; letter-spacing:normal; font-weight:600; margin:5px 0 8px; }
 .lider .nota1 { color: var(--muted); font-size: 13.5px; margin: 0; }
 .lider .estima { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; background: var(--warn-soft); color: var(--warn); border-radius: 9px; padding: 6px 10px; font-size: 13.5px; }
 
@@ -2021,12 +2023,14 @@ function filaMensual(k, f) {
 }
 function renderMensual() {
   const k = mesActual(), t = totalesPresu(k), kA = mesAntes(k), a = totalesPresu(kA), mesN = mesPalabra(k), p = proyectarMes(k);
-  let h = lider(`Saldo libre de ${mesN}`, conSigno(t.queda), t.ingreso ? NOTA_CUENTA : t.hay ? 'Todavía no hay ingresos cargados en este mes.' : 'Todavía no hay nada cargado en este mes.', t.queda < 0 ? 'c-gas' : '',
+  const colorSaldo = t.queda < 0 ? 'c-gas' : 'saldoLibre';
+  const porcentaje = t.ingreso > 0 ? `<span class="pctLibre">${txtPct(Math.abs(t.queda) / t.ingreso * 100)} de tus ingresos</span>` : '';
+  let h = lider(`${t.queda < 0 ? 'Déficit' : 'Saldo libre'} de ${mesN}`, conSigno(t.queda) + porcentaje, t.ingreso ? NOTA_CUENTA : t.hay ? 'Todavía no hay ingresos cargados en este mes.' : 'Todavía no hay nada cargado en este mes.', colorSaldo,
     p.hayEst && k >= mesHoy() ? `<div class="estima">${ic('clock')}<span>Con lo que falta cargar quedarían <b>≈ ${conSigno(p.libre)}</b> <button class="txt" style="color:inherit;text-decoration:underline" onclick="ui.presuModo='proy';render()">Ver por qué</button></span></div>` : '');
   h += `<div class="hero"><div class="stat"><div class="lbl">Ingresos</div><div class="val c-ing">${$0(t.ingreso)}</div><div class="hint">${variacion(t.ingreso, a.ingreso, 'bien', mesPalabra(kA))}</div></div>
     <div class="stat"><div class="lbl">Gastos</div><div class="val c-gas">${$0(t.gasto)}</div><div class="hint">${t.ingreso ? (t.gasto / t.ingreso * 100).toFixed(0) + '% de lo que entró' : variacion(t.gasto, a.gasto, 'mal', mesPalabra(kA))}</div></div>
     <div class="stat"><div class="lbl">Ahorro e inversión</div><div class="val c-aho">${$0(t.ahorro)}</div><div class="hint">${t.ingreso && t.ahorro ? txtPct(t.ahorro / t.ingreso * 100) + ' de lo que entró' : variacion(t.ahorro, a.ahorro, 'bien', mesPalabra(kA))}</div></div>
-    <div class="stat"><div class="lbl">${t.queda < 0 ? 'Déficit' : 'Saldo libre'}</div><div class="val" ${t.queda < 0 ? 'style="color:var(--m-gas)"' : 'style="color:var(--accent-strong)"'}>${conSigno(t.queda)}</div><div class="hint">${t.ingreso > 0 ? txtPct(Math.abs(t.queda) / t.ingreso * 100) + ' de lo que entró' : 'Sin ingresos positivos'}</div></div></div>`;
+    </div>`;
   h += cajaCopias([k]);
   const filas = tipo => state.presu.filas.filter(f => f.tipo === tipo), suma = fs => fs.reduce((x, f) => x + valorPresu(k, f), 0);
   const cuerpo = (id, fs) => {
