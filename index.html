@@ -165,6 +165,7 @@ button.barra:hover, .barra.on { background: var(--surface-2); } .barra.atenuada 
 /* ===== lists: one line each, details on tap ===== */
 .reng, .prow { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 4px; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
 .reng:last-child, .prow:last-child { border-bottom: 0; }
+.fechaCompra { font-size:14px; font-weight:650; color:var(--accent-strong); margin-bottom:3px; }
 .reng .rtxt, .prow .rtxt { flex: 1; min-width: 0; display: grid; } .reng .rnom { font-weight: 500; overflow-wrap: anywhere; } .reng > b, .prow > b { white-space: nowrap; font-weight: 620; }
 .reng.toca, label.reng { cursor: pointer; } .reng.toca:hover, .prow.toca:hover { background: var(--surface-2); border-radius: var(--r-sm); }
 .prow.toca { cursor: pointer; } .prow.on { background: var(--accent-soft); border-radius: var(--r-sm); padding-left: 10px; padding-right: 8px; } .prow .rtxt > span:first-child { font-weight: 550; } .prow .acc { display: flex; gap: 2px; } .prow .acc button { padding: 8px; min-width: 38px; min-height: 38px; justify-content: center; }
@@ -844,12 +845,12 @@ function proyeccion(k, pid = state.principal, clas = clasificarPagos()) {
     if (k0) for (const g of state.meses[k0].gastos) {
       if (g.tarjeta !== t || !g.cuota || !fracDe(g, pid) || devolucionUnica(g, state.meses)) continue;
       const [a, N] = g.cuota.split('/').map(Number), n = a + mesesEntre(k0, k);
-      if (n <= N) cuotas.push({ cat: g.cat || '', d: g.desc, c: `cuota ${n}/${N}`, parte: fracDe(g, pid), desc: g.desc + (g.nota ? ' · ' + g.nota : ''), monto: montoPesos(g, state.meses[k0]) * fracDe(g, pid), fecha: g.fecha, nota: `${fechaCorta(g.fecha)} · cuota ${n} de ${N}` + (g.cat ? ' · ' + g.cat : ''), abrir: `abrirDividir('${k0}','${g.id}')` });
+      if (n <= N) cuotas.push({ cat: g.cat || '', d: g.desc, c: `cuota ${n}/${N}`, parte: fracDe(g, pid), desc: g.desc + (g.nota ? ' · ' + g.nota : ''), monto: montoPesos(g, state.meses[k0]) * fracDe(g, pid), fecha: g.fecha, nota: `cuota ${n} de ${N}` + (g.cat ? ' · ' + g.cat : ''), abrir: `abrirDividir('${k0}','${g.id}')` });
     }
     for (const c of pend) {
       const i = mesesEntre(c.mes, k);
       if (i < 0 || i >= c.cuotas || !fracDet(c, pid)) continue;
-      nuevos.push({ cat: c.cat || '', d: c.comercio || 'Pago', c: c.cuotas > 1 ? `cuota ${i + 1}/${c.cuotas}` : '', parte: fracDet(c, pid), desc: (c.comercio || 'Pago') + (c.nota ? ' · ' + c.nota : ''), monto: pesosDet(c, c.montoCuota) * fracDet(c, pid), nota: fechaCorta(c.fecha) + (c.cuotas > 1 ? ` · cuota ${i + 1} de ${c.cuotas}` : '') + (c.cat ? ' · ' + c.cat : ''), fecha: c.fecha, abrir: `abrirPago('${c.id}')` });
+      nuevos.push({ cat: c.cat || '', d: c.comercio || 'Pago', c: c.cuotas > 1 ? `cuota ${i + 1}/${c.cuotas}` : '', parte: fracDet(c, pid), desc: (c.comercio || 'Pago') + (c.nota ? ' · ' + c.nota : ''), monto: pesosDet(c, c.montoCuota) * fracDet(c, pid), nota: [c.cuotas > 1 ? `cuota ${i + 1} de ${c.cuotas}` : '', c.cat].filter(Boolean).join(' · '), fecha: c.fecha, abrir: `abrirPago('${c.id}')` });
     }
     const prox = k0 && mesesEntre(k0, k) === 1;
     const repetidos = repetidosTarjeta(t, pid)
@@ -1238,8 +1239,8 @@ const plegable = (t, titulo, cuerpo, cls = 'card') => `<details class="${cls} pl
 const corta = (campo, xs, max = 15) => ui[campo] || xs.length <= max + 3 ? xs.join('') : xs.slice(0, max).join('') + `<button class="small" style="margin-top:10px" onclick="ui.${campo}=true;render()">Ver los ${xs.length - max} que faltan</button>`;
 const sinMerpago = s => s.replace(/^MERPAGO\s*\*\s*/i, '');
 // One line of the list. Tapping it opens everything there is to edit.
-function renglon({ desc, meta, monto, abrir, id, fuera, tag }) {
-  const cuerpo = `<span class="rtxt"><span class="rnom">${esc(sinMerpago(desc))}</span><span class="mmeta">${tag ? `<span class="tag ${tag.toLowerCase()}">${tag}</span> ` : ''}${meta.filter(Boolean).map(esc).join(' · ')}</span></span><b>${$0(monto)}</b>`;
+function renglon({ desc, fechaCompra, meta, monto, abrir, id, fuera, tag }) {
+  const cuerpo = `<span class="rtxt">${fechaCompra ? `<time class="fechaCompra" datetime="${esc(fechaCompra)}">${esc(fechaCorta(fechaCompra))}</time>` : ''}<span class="rnom">${esc(sinMerpago(desc))}</span><span class="mmeta">${tag ? `<span class="tag ${tag.toLowerCase()}">${tag}</span> ` : ''}${meta.filter(Boolean).map(esc).join(' · ')}</span></span><b>${$0(monto)}</b>`;
   if (id) return `<label class="reng ${fuera ? 'proxfuera' : ''}"><input type="checkbox" ${fuera ? '' : 'checked'} onchange="proyFijo('${id}',this.checked)">${cuerpo}</label>`;
   return `<div class="reng ${abrir ? 'toca' : ''}" ${abrir ? `role="button" tabindex="0" onclick="${abrir}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}"` : ''}>${cuerpo}</div>`;
 }
@@ -1299,7 +1300,7 @@ function renderProx() {
   h += tiraTotales(porP.map(x => ({ p: x.p, total: x.pr.totTarj })), 'proxPers', k) + alertaCuotas(clas);
   if (revisar.length) h += `<div class="card"><h2>Para revisar <span class="sub">${revisar.length} pago${revisar.length === 1 ? '' : 's'} que todavía no ${revisar.length === 1 ? 'se cuenta' : 'se cuentan'}</span></h2>${revisar.map(filaPago).join('')}</div>`;
 
-  const orden = (a, b) => b.fecha.localeCompare(a.fecha) || b.monto - a.monto, linea = x => renglon({ ...x, tag: x.t, meta: [x.nota, pid ? '' : x.per.nombre] });
+  const orden = (a, b) => b.fecha.localeCompare(a.fecha) || b.monto - a.monto, linea = x => renglon({ ...x, fechaCompra: x.tipo === 'repetidos' ? '' : x.fecha, tag: x.t, meta: [x.nota, pid ? '' : x.per.nombre] });
   const grupo = (g, t, campo) => { const xs = vis.filter(x => x.tipo === g); return xs.length ? `<div class="dia"><span>${t}</span></div>` + corta(campo, xs.sort(g === 'repetidos' ? (a, b) => b.monto - a.monto : orden).map(linea), 10) : ''; };
   let lista = '';
   if (todos.length) lista = `<div class="card"><div class="cab"><h2>De qué se compone <span class="sub">${vis.length} gasto${vis.length === 1 ? '' : 's'} · ${$0(suma(vis))} · tocá una parte para filtrar, o una compra para editarla</span></h2>${pid ? `<button class="small ghost" onclick="copiarProx('${k}','${pid}',event)" title="Copiar el detalle para mandar">${ic('copy')}Copiar</button>` : ''}</div>
