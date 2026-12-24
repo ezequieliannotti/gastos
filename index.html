@@ -1326,12 +1326,12 @@ function renderEsteMes() {
 
   const f = ui.hoyTipo === 'sin' ? (sinCat.length ? 'sin' : '') : ui.hoyTipo && de(ui.hoyTipo).length ? ui.hoyTipo : '';
   ui.hoyTipo = f;
-  const vis = f === 'sin' ? sinCat : f ? de(f) : xs, filaN = c => c.fila ? 'va en ' + (state.presu.filas.find(x => x.id === c.fila) || {}).nombre : '', medio = { qr: c => c.medio === 'debito' ? 'Débito' : 'QR', transf: () => 'Transferencia', peaje: () => 'Peaje' };
+  const vis = f === 'sin' ? sinCat : f ? de(f) : xs, filaN = c => c.fila ? 'va en ' + (state.presu.filas.find(x => x.id === c.fila) || {}).nombre : '', medio = { qr: c => c.medio === 'debito' ? 'Débito' : c.prepaga ? 'Prepaga' : 'QR', transf: () => 'Transferencia', peaje: () => 'Peaje' };
   const una = c => { const id = esc(c.id); return `<div class="mrow"><span class="mchk"></span><button class="mdet" title="Ver y editar" onclick="abrirPago('${id}')"><span class="mdesc">${esc(sinMerpago(c.comercio || 'Pago sin nombre'))}</span><span class="mmeta" style="display:block">${[`<span class="tag">${medio[c.tipo](c)}</span>`, c.asig && c.asig.partes ? esc(c.asig.partes.map(q => nombre(q.de)).join(' y ')) : c.asig !== yo ? esc(nombre(c.asig)) : '', esc(filaN(c))].filter(Boolean).join(' · ')}</span>${c.nota ? `<span class="nota" style="display:block">${esc(c.nota)}</span>` : ''}</button>
     <span class="mamt">${$0(c.pesos)}</span><span class="mcat">${selQuien(c, 'who')}<select class="cat ${c.cat ? '' : 'sincat'}" aria-label="Categoría" onchange="catPago('${id}',this.value)">${opcionesCat(c.cat)}</select></span><button class="mas ghost" title="No es un gasto: transferencia propia, pago de la tarjeta…" aria-label="Descartar" onclick="ajustarPago('${id}',{no:true})">${ic('x')}</button></div>`; };
   // without a filter the tolls are one line; tapping it lists them
   const sueltos = f === 'peaje' ? vis : vis.filter(c => !c.peaje), max = ui.masHoyDet ? Infinity : 25;
-  const segs = [['qr', 'QR y débito', '--accent-strong'], ['transf', 'Transferencias', '--m-aho'], ['peaje', 'Peajes', '--m-est']].filter(([t]) => de(t).length).map(([id, t, c]) => ({ id, t, c, s: n(de(id)), v: suma(de(id), pid) }));
+  const segs = [['qr', 'QR, débito y prepaga', '--accent-strong'], ['transf', 'Transferencias', '--m-aho'], ['peaje', 'Peajes', '--m-est']].filter(([t]) => de(t).length).map(([id, t, c]) => ({ id, t, c, s: n(de(id)), v: suma(de(id), pid) }));
   h += xs.length ? `<div class="card">${barraSeg(segs, 'hoyTipo')}
     ${sinCat.length ? `<div class="chips" style="margin:10px 0 0"><button class="avisa ${f === 'sin' ? 'on' : ''}" aria-pressed="${f === 'sin'}" onclick="ui.hoyTipo='${f === 'sin' ? '' : 'sin'}';render()">Sin categoría <b>${n(sinCat)}</b></button>${f ? '<button onclick="ui.hoyTipo=\'\';render()">✕ Ver todo</button>' : ''}</div>` : ''}</div>
     <div class="card">${porDia(sueltos.slice().sort((a, b) => b.fecha.localeCompare(a.fecha)).slice(0, max), c => c.fecha, una, ys => suma(ys))}${!f && peajes.length ? '<div class="dia"><span>Peajes</span></div>' + renglon({ desc: 'Peajes de ' + mesN, meta: [n(peajes), 'tocá para verlos'], monto: suma(peajes), abrir: "ui.hoyTipo='peaje';render()" }) : ''}
@@ -1339,7 +1339,7 @@ function renderEsteMes() {
 
   const casilla = (cual, txt) => `<label class="proxsw"><input type="checkbox" ${state.presu.filas.some(x => x.auto === cual) ? 'checked' : ''} onchange="sumarCuentaPresu(this.checked,'${cual}')"> ${txt}</label>`;
   const sub = (tit, ys) => ys.length ? plegable('s-' + tit, `${tit} <span class="muted">${ys.length}</span>`, ys.map(filaPago).join(''), 'subpleg') : '';
-  h += plegable('masHoy', 'Cómo se suman y conexión', `<div>${casilla('Cuenta', 'Sumar QR y débito en Finanzas')}${casilla('Transf', 'Sumar transferencias en Finanzas')}${state.peajes ? `<label style="display:block;margin:4px 0 10px">Los peajes se suman en <select onchange="elegirFilaPeajes(this.value)">${state.presu.filas.filter(f => f.tipo === 'gasto' && !f.auto).map(f => `<option value="${f.id}" ${state.filaPeajes === f.id ? 'selected' : ''}>${esc(f.nombre)}</option>`).join('')}<option value="" ${state.presu.filas.some(f => f.id === state.filaPeajes) ? '' : 'selected'}>QR y débito, con el resto</option>${state.presu.filas.some(f => f.id === 'peajes_det') ? '' : '<option value="_nueva">+ Nueva fila Peajes</option>'}</select></label>` : ''}</div>
+  h += plegable('masHoy', 'Cómo se suman y conexión', `<div>${casilla('Cuenta', 'Sumar QR, débito y prepaga en Finanzas')}${casilla('Transf', 'Sumar transferencias en Finanzas')}${state.peajes ? `<label style="display:block;margin:4px 0 10px">Los peajes se suman en <select onchange="elegirFilaPeajes(this.value)">${state.presu.filas.filter(f => f.tipo === 'gasto' && !f.auto).map(f => `<option value="${f.id}" ${state.filaPeajes === f.id ? 'selected' : ''}>${esc(f.nombre)}</option>`).join('')}<option value="" ${state.presu.filas.some(f => f.id === state.filaPeajes) ? '' : 'selected'}>QR, débito y prepaga, con el resto</option>${state.presu.filas.some(f => f.id === 'peajes_det') ? '' : '<option value="_nueva">+ Nueva fila Peajes</option>'}</select></label>` : ''}</div>
     <p class="muted chico" style="margin:0 0 10px">Los que mandás a una fila tuya, como Verdulería, se suman en esa fila. Si en ella escribís un monto a mano, se usa el tuyo y no se suma dos veces.</p>
     ${sub('Devueltos', clas.filter(c => c.sit === 'devuelto'))}${sub('Descartados', clas.filter(c => c.sit === 'no'))}${problema ? '' : `<div style="margin-top:14px">${conexion}</div>`}`);
   return h;
@@ -1389,6 +1389,7 @@ function abrirConexion() {
       <li><b>Darle solo los permisos que necesita.</b> En ⚙ Configuración del proyecto, tildá "Mostrar el archivo de manifiesto". Volvé al editor, abrí <b>appsscript.json</b>, reemplazá todo por esto y guardá. Son: leer mails, usar tu Drive, consultar Mercado Pago y correr solo.<br><button class="small" ${ok ? '' : 'disabled'} onclick="copiarLector('json')">Copiar los permisos</button></li>
       <li><b>Poner tu clave de Mercado Pago.</b> La sacás de <a href="https://www.mercadopago.com.ar/developers/panel/app" target="_blank" rel="noopener">Tus integraciones</a>: creá una aplicación y copiá el <b>Access Token</b> de producción. Pegalo en ⚙ Configuración del proyecto → Propiedades de la secuencia de comandos, con el nombre <b>MP_TOKEN</b>.
         <div class="bad" style="font-size:13px;margin-top:4px">Esa clave da acceso a tu cuenta: no la mandes por chat ni la pegues en esta página. Si te equivocás, la podés renovar ahí mismo.</div></li>
+      <li><b>Si falta una compra prepaga.</b> En tu proyecto existente, actualizá el programa y guardá el número de operación en la propiedad MP_OPERACION. Ejecutá recuperarPrepaga una vez. Solo se importa si Mercado Pago permite consultar ese número y verificar la compra.</li>
       <li><b>Activar los avisos de tu banco.</b> En la banca online de BBVA: Mis gestiones → Mensajes y alertas → Notificación de consumos con tarjetas. Elegí que lleguen <b>por mail</b> y activá las dos tarjetas. Así entra también lo que pagás acercando el celular con Google o Apple, porque es la misma tarjeta. Los consumos de las tarjetas adicionales también entran, cada uno a nombre de su persona.</li>
       <li><b>Probar.</b> En el editor elegí la función <b>probar</b> y tocá Ejecutar. Google te pide permiso y avisa que la app no está verificada, porque la creaste vos. Abajo vas a ver cuántos pagos encontró, sin guardar nada.</li>
       <li><b>Activar.</b> Si se ve bien, ejecutá <b>activar</b>. Desde ahí funciona solo. Para frenarlo, ejecutá <b>desactivar</b>.</li>
@@ -2227,6 +2228,41 @@ function resumen(p) {
   return [p.fecha, p.fuente, p.comercio || '(sin nombre)', p.moneda + ' ' + p.monto, p.medio || '¿medio?', p.tarjeta, p.cuotas > 1 ? p.cuotas + ' cuotas' : '', p.tipo, p.estado, p.titular === 'duda' ? '¿es tuyo?: no dice tu nombre' : p.titular === 'otro' ? 'tarjeta adicional' : ''].filter(String).join(' · ');
 }
 
+// Consulta manual. El número queda en las propiedades privadas del proyecto.
+function recuperarPrepaga() {
+  var props = PropertiesService.getScriptProperties();
+  var id = (props.getProperty('MP_OPERACION') || '').trim();
+  var token = props.getProperty('MP_TOKEN');
+  if (!token || !/^\d{1,20}$/.test(id)) throw new Error('Revisá MP_TOKEN y MP_OPERACION.');
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) throw new Error('Lectura en curso. Volvé a intentar.');
+  try {
+    var archivo = DriveApp.getFileById(BUZON);
+    var datos = JSON.parse(archivo.getBlob().getDataAsString() || '{}');
+    var pagos = datos.pagos || [];
+    if (pagos.some(function (p) { return p.id === 'mp-' + id; })) {
+      console.log('Ya figura en el buzón. Revisá el mes y los filtros de Gastos directos.');
+      return;
+    }
+    var yo = String(mpGet(token, '/users/me').id || '');
+    var p = mpGet(token, '/v1/payments/' + id);
+    if (!yo || String(p.id) !== id || String((p.payer || {}).id || '') !== yo ||
+        p.payment_type_id !== 'prepaid_card' || p.status !== 'approved')
+      throw new Error('No se pudo verificar una compra prepaga aprobada de tu cuenta.');
+    var pago = normalizarMP(p, yo);
+    if (!pago || pago.tipo !== 'compra' || !(pago.monto > 0) ||
+        pago.fecha < fechaAR(Date.now() - DIAS_GUARDADOS * 86400000))
+      throw new Error('La operación no es una compra vigente.');
+    if (pagos.some(function (q) {
+      return q.fuente === 'mp' && q.fecha === pago.fecha && q.moneda === pago.moneda &&
+        q.monto === pago.monto && Math.abs(Date.parse(q.ts) - Date.parse(pago.ts)) < 600000;
+    })) throw new Error('Hay un posible duplicado de Mercado Pago. Revisalo antes de cargarlo.');
+    datos.pagos = pagos.concat([pago]).sort(function (a,b) { return b.ts.localeCompare(a.ts); });
+    archivo.setContent(JSON.stringify(datos));
+    console.log('Compra guardada. Actualizá Gastos directos del mes ' + pago.fecha.slice(0,7));
+  } finally { lock.releaseLock(); }
+}
+
 function leerPagos(deNuevo) {   // the timer passes an event object here: only `true` starts over
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(1000)) return;
@@ -2273,7 +2309,8 @@ function leerPagos(deNuevo) {   // the timer passes an event object here: only `
 function mpGet(token, ruta) {
   var r = UrlFetchApp.fetch('https://api.mercadopago.com' + ruta, { headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true });
   var c = r.getResponseCode();
-  if (c === 401 || c === 403) throw new Error('la clave no sirve o venció. Revisá MP_TOKEN.');
+  if (c === 403 || c === 404) throw new Error('Mercado Pago no permite consultar ese recurso o no lo encontró (' + c + ').');
+  if (c === 401) throw new Error('Revisá MP_TOKEN.');
   if (c !== 200) throw new Error('respondió con el error ' + c + '.');
   return JSON.parse(r.getContentText());
 }
@@ -2370,7 +2407,7 @@ function normalizarMP(p, yo) {
     moneda: p.currency_id || 'ARS', comercio: String(p.statement_descriptor || p.description || '').slice(0, 80),
     medio: medio, tarjeta: medio === 'credito' ? marca : '', ult4: (p.card && p.card.last_four_digits) || '',
     cuotas: cuotas, montoCuota: cuotas > 1 ? redondo(det.installment_amount || bruto / cuotas) : 0,
-    dest: cobradorDe(p), destNombre: nombreDestino(p), tipo: p.operation_type === 'money_transfer' ? 'transferencia' : 'compra', estado: monto > 0 ? 'aprobado' : 'devuelto'
+    prepaga: p.payment_type_id === 'prepaid_card', dest: cobradorDe(p), destNombre: nombreDestino(p), tipo: p.operation_type === 'money_transfer' ? 'transferencia' : 'compra', estado: monto > 0 ? 'aprobado' : 'devuelto'
   };
 }
 
