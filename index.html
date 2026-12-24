@@ -896,7 +896,8 @@ function quitarPagoUSD(i,j) {
   save(); render();
 }
 function pagosBancoUSD(k) {
-  const usd=n=>'USD '+fmt.format(n/100);
+  const importeUSD = centavos => fmt.format(centavos / 100);
+  const usd = centavos => 'USD ' + importeUSD(centavos);
   const previos=(state.lotesUSD||[]).map((l,i)=>saldoLote(l)>0 ? `<option value="${i}">${fechaCorta(l.fecha)} · ${usd(saldoLote(l))} a ${$(l.tasa)}</option>` : '').join('');
   const filas=ORDEN_TARJ.filter(t=>state.meses[k].resumenes[t]).map(t=>{
     const d=pagosResumenUSD(k,t);
@@ -913,9 +914,9 @@ function pagosBancoUSD(k) {
       <details><summary>Registrar pago en USD · ${t}</summary>
       <form class="formUSD" onsubmit="event.preventDefault();guardarPagoUSD(this,'${k}','${t}')">
         <label>Fecha del pago<input name="fecha" type="date" max="${hoyISO()}" value="${hoyISO()}" required></label>
-        <label>USD que pagaste<input name="usd" inputmode="decimal" value="${fmt.format(d.falta)}" required></label>
+        <label>Monto pagado en dólares (USD)<input name="usd" inputmode="decimal" value="${importeUSD(d.falta)}" required></label>
         ${previos?`<label>Origen<select name="origen" onchange="this.form.querySelector('fieldset').disabled=this.form.querySelector('fieldset').hidden=!!this.value"><option value="">Compra nueva</option>${previos}</select></label>`:''}
-        <fieldset style="border:0;padding:0;margin:0;min-width:0"><label>Pesos por dólar<input name="tasa" inputmode="decimal" placeholder="Ej. 1.450,50" required></label>
+        <fieldset style="border:0;padding:0;margin:0;min-width:0"><label>Cotización en pesos por 1 USD<input name="tasa" inputmode="decimal" placeholder="Ej. 1.450,50" required></label>
         <label>Fecha de compra si fue otro día<input type="date" name="compra" max="${hoyISO()}"></label></fieldset>
         <button class="primary">Guardar pago</button>
       </form></details>`:''}
