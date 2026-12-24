@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Próximo mes</title>
+<title>Mis gastos</title>
 <meta name="theme-color" content="#0b0d11" media="(prefers-color-scheme: dark)"><meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'">
 <style>
@@ -24,6 +24,13 @@ summary { display: flex; align-items: center; justify-content: space-between; ga
 summary:focus-visible { outline: 2px solid var(--nue); outline-offset: 2px; border-radius: 8px; }
 .fila { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--border); }
 .fila b { white-space: nowrap; font-weight: 600; } .fila div { min-width: 0; overflow-wrap: anywhere; }
+.meses { display:flex; gap:6px; margin:16px 0 22px; flex-wrap:wrap }
+.meses button { flex:1; min-width:110px; padding:10px 4px; background:var(--surface); border:1px solid var(--border); color:var(--muted); font:inherit; font-size:14px; border-radius:12px; cursor:pointer }
+.meses button[aria-pressed=true] { color:var(--text); border-color:var(--cuo); box-shadow:inset 0 0 0 1px var(--cuo) }
+.meses small { display:block; margin-top:2px }
+.mov { display:flex; justify-content:space-between; gap:8px; padding:6px 0 }
+.mov b { white-space:nowrap }
+progress { width:100%; accent-color:var(--cuo); height:9px }
 </style></head><body><main id="m"><p class="muted">Cargando…</p></main>
 <script>
 // Read only. The link carries, after the #, where the data is and the secret key: that part never reaches the site.
@@ -47,13 +54,50 @@ function partes(d) {
   const con = (e, n) => { e.style.setProperty('--c', 'var(' + (COLOR.find(c => c[0].test(n)) || [0, '--nue'])[1] + ')'); return e; };
   return [el('div', 'barra', ...xs.map(([n, v]) => { const i = con(el('i', ''), n); i.style.flex = v + ' 1 0'; return i; })), ...xs.map(([n, v]) => el('div', 'ley', el('span', '', con(el('i', ''), n), n), el('b', '', plata(v))))];
 }
-function pintar(d) {
-  const m = document.getElementById('m'), est = d.tarjetas.some(t => !t.real), act = new Date(d.actualizado);
-  document.title = d.nombre + ' · ' + d.mes;
-  m.replaceChildren(el('h1', '', d.nombre + ' · ' + d.mes), el('div', 'grande', plata(d.total)), el('div', est ? 'est' : 'muted', est ? '≈ Estimado hasta ahora: puede cambiar cuando llegue el resumen.' : 'Total según el resumen.'),
-    ...partes(d), fechas(d.fechas || []));
+function pintar(datos, indice = 0) {
+  const meses = [datos, ...(datos.otros || [])], d = meses[indice];
+  const m = document.getElementById('m'), act = new Date(datos.actualizado);
+  const real = Array.isArray(d.pagos), nuevo = Array.isArray(datos.otros);
+  document.title = datos.nombre + ' · ' + d.mes;
+  m.replaceChildren(el('h1', '', datos.nombre));
+  if (meses.length > 1) {
+    const nav = el('nav', 'meses');
+    nav.setAttribute('aria-label', 'Mes de pago');
+    meses.forEach((x, i) => {
+      const b = el('button', '', x.mes, el('small', '', !x.pagos ? 'Estimado' : x.saldo >= .005 ? 'Por pagar' : x.parcial ? 'Parcial' : 'Resumen'));
+      b.setAttribute('aria-pressed', String(i === indice));
+      b.onclick = () => { pintar(datos, i); m.querySelector('[aria-pressed=true]').focus(); };
+      nav.append(b);
+    });
+    m.append(nav);
+  }
+  const fila = (n, v) => el('div', 'mov', el('span', '', n), el('b', '', plata(v)));
+  if (real) {
+    const pendiente = d.saldo >= .005, credito = d.favor >= .005;
+    m.append(el('div', '', d.mes + ' · ' + (pendiente ? 'Te falta transferir' : credito ? 'Saldo a favor' : d.pagado ? '✓ Pagado' : 'Sin saldo pendiente')),
+      el('div', 'grande', plata(credito ? d.favor : pendiente ? d.saldo : 0)));
+    if (d.parcial) m.append(el('p', 'est', 'Solo incluye los resúmenes cargados. Falta otra tarjeta.'));
+    const caja = el('div', 'card', fila('Total del resumen', d.total), fila('Ya transferiste', d.pagado));
+    if (d.total > 0) {
+      const barra = el('progress', '');
+      barra.max = d.total; barra.value = Math.min(d.total, d.pagado);
+      barra.setAttribute('aria-label', 'Total pagado'); caja.append(barra);
+    }
+    if (d.pagos.length) caja.append(el('h2', '', 'Pagos registrados'), ...d.pagos.map(p => fila([fecha(p.fecha), p.t].filter(Boolean).join(' · '), p.monto)));
+    m.append(caja);
+  } else {
+    const est = nuevo || d.tarjetas.some(t => !t.real);
+    m.append(el('div', '', d.mes + (est ? ' · Estimado' : ' · Resumen')), el('div', 'grande', plata(d.total)));
+    if (est) m.append(el('p', 'est', 'Puede cambiar con el resumen. No se suma al saldo a pagar.'));
+  }
+  m.append(...partes(d), fechas(d.fechas || []));
   for (const t of d.tarjetas) {
     const c = el('details', 'card', el('summary', '', el('span', t.t === 'Visa' ? 'visa' : 'mastercard', t.t), el('b', '', plata(t.total)))); c.open = true;
+    if (real) {
+      const pago = d.pagos.filter(p => p.t === t.t).reduce((s,p) => s + p.monto, 0);
+      const resto = t.total - pago;
+      c.append(fila(resto < -.005 ? 'A favor' : 'Pendiente', Math.abs(resto)));
+    }
     for (const g of t.grupos) {
       if (g.tit) c.append(el('h2', '', g.tit));
       for (const x of g.xs.slice().sort((a, b) => (b.f || '').localeCompare(a.f || '') || b.m - a.m)) {
@@ -65,7 +109,7 @@ function pintar(d) {
   }
   m.append(el('p', 'muted', (d.tarjetas.length ? '' : 'Todavía no hay gastos para este mes. ') + 'Actualizado el ' + act.toLocaleString('es-AR', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) + '.'));
 }
-function aviso(t) { document.getElementById('m').replaceChildren(el('h1', '', 'Próximo mes'), el('div', 'card', t)); }
+function aviso(t) { document.getElementById('m').replaceChildren(el('h1', '', 'Mis gastos'), el('div', 'card', t)); }
 async function cargar() {
   const h = /^#([\w-]{20,200})\.([0-9a-f]{40})$/.exec(location.hash);
   if (!h) return aviso('El link está incompleto. Pedí que te lo manden de nuevo.');
