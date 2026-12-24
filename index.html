@@ -1854,12 +1854,23 @@ function renderInicio() {
     <div class="card"><h2>Próximos vencimientos</h2>${vs.length ? vs.map(v => `<div class="reng toca" role="button" tabindex="0" onclick="${v.real ? `ui.mes='${v.k}';irA('resumen')` : `ui.proxMes='${v.k}';irA('prox')`}" onkeydown="if(event.key==='Enter')this.click()"><span class="rtxt"><span class="rnom"><span class="tag ${v.t.toLowerCase()}">${v.t}</span> ${enDias(v.fecha)}</span><span class="mmeta">${v.aprox ? 'cerca del' : 'el'} ${fechaCorta(v.fecha).slice(0, 5)} · ${v.real ? 'resumen completo' : 'todas las personas, estimado hasta ahora'}</span></span><b>${v.real ? '' : '≈ '}${$0(v.total)}${v.usd ? `<div class="mmeta">+ U$S ${fmt.format(v.usd)}</div>` : ''}</b></div>`).join('') : '<p class="muted" style="margin:0">Cuando subas un resumen aparecen las fechas.</p>'}</div></div>`;
   const cats = listaCats(gastoPorCategoria(k));
   h += `<div class="pila"><div class="card"><h2>En qué se fue <span class="sub">tus gastos de ${mesN}, con tarjeta y sin tarjeta</span></h2>${cats.length ? barras(cats, { max: 7, campo: 'iniCats' }) : `<p class="muted" style="margin:0">Todavía no hay gastos en ${mesN}.</p>`}</div>
-    ${tarjetaGraf('chIni', 'Últimos meses', 'ingresos, gastos y ahorro')}</div></div>`;
+    ${tarjetaGraf('chIni', 'Últimos meses', 'Tocá un mes para ver qué porcentaje de tus ingresos gastaste y ahorraste.')}</div></div>`;
   return h;
 }
 function dibujarInicio() {
   const k = mesActual(), ks = Array.from({ length: 6 }, (_, i) => sumarMes(k, i - 5)).filter(x => totalesPresu(x).hay), ts = ks.map(totalesPresu);
-  grafico('chIni', 'bar', ks.map(mesCorto), [{ label: 'Ingresos', data: ts.map(t => t.ingreso), color: '--m-ing' }, { label: 'Gastos', data: ts.map(t => t.gasto), color: '--m-gas' }, ...(ts.some(t => t.ahorro) ? [{ label: 'Ahorro', data: ts.map(t => t.ahorro), color: '--m-aho' }] : [])], { ancho: 22, pie: i => 'Saldo libre: ' + conSigno(ts[i].queda) });
+  const porcentajeMes = (i, monto) => {
+    const ingreso = ts[i].ingreso;
+    if (ingreso <= 0) return '—';
+    const pct = 100 * monto / ingreso;
+    if (pct && Math.abs(pct) < 0.1) return (pct < 0 ? '−' : '') + '<0,1%';
+    return pct.toLocaleString('es-AR', { maximumFractionDigits: 1 }) + '%';
+  };
+  grafico('chIni', 'bar', ks.map(mesCorto), [{ label: 'Ingresos', data: ts.map(t => t.ingreso), color: '--m-ing' }, { label: 'Gastos', data: ts.map(t => t.gasto), color: '--m-gas' }, ...(ts.some(t => t.ahorro) ? [{ label: 'Ahorro', data: ts.map(t => t.ahorro), color: '--m-aho' }] : [])], {
+    ancho: 22,
+    globo: { label: c => ` ${c.dataset.label}: ${conSigno(c.parsed.y)}  ·  ${porcentajeMes(c.dataIndex, c.parsed.y)}` },
+    pie: i => `Saldo libre: ${conSigno(ts[i].queda)}  ·  ${porcentajeMes(i, ts[i].queda)}`
+  });
 }
 
 // ===== TARJETAS: RESUMEN =====
