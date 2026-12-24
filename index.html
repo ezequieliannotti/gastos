@@ -939,7 +939,7 @@ async function leerBuzon(forzar) {
     else if (f.id !== buzon.id || f.modifiedTime !== buzon.mod) {
       const d = await (await driveApi(`${DAPI}/files/${f.id}?alt=media`)).json();
       const antes = new Set(buzon.pagos.map(p => p.id));
-      buzon = { id: f.id, mod: f.modifiedTime, pagos: Array.isArray(d.pagos) ? d.pagos : [], actualizado: d.actualizado || '', errores: Array.isArray(d.errores) ? d.errores : [] };
+      buzon = { id: f.id, mod: f.modifiedTime, autorizaciones: Array.isArray(d.autorizaciones) ? d.autorizaciones : [], pagos: Array.isArray(d.pagos) ? d.pagos : [], actualizado: d.actualizado || '', errores: Array.isArray(d.errores) ? d.errores : [] };
       guardarBuzon();
       const n = buzon.pagos.filter(p => !antes.has(p.id)).length;
       if (n && antes.size) toast(`✓ ${n} pago${n === 1 ? ' nuevo detectado' : 's nuevos detectados'}`);
@@ -1308,6 +1308,14 @@ function cardLinks(porP, k) {
     ${xs.map(({ p }) => { const si = linkDe(p.id); return `<div class="prow"><span class="rtxt"><span>${esc(p.nombre)}</span><span class="mmeta">${si ? '<span class="ok">● Link activo</span>' : 'Sin link'}</span></span><span class="acc">${si ? `<button class="ghost" title="Ver, copiar o anular el link" aria-label="Opciones del link de ${esc(p.nombre)}" onclick="abrirLink('${p.id}',event)">${ic('more')}</button><button class="small ghost" onclick="copiarLink('${p.id}')">${ic('copy')}Copiar link</button><button class="small" onclick="mandarLink('${p.id}')">Mandar</button>` : `<button class="ghost" title="Copiar el detalle como texto" aria-label="Copiar detalle de ${esc(p.nombre)}" onclick="copiarProx('${k}','${p.id}',event)">${ic('copy')}</button><button class="small" onclick="abrirLink('${p.id}',event)">${ic('link')}Crear</button>`}</span></div>`; }).join('')}</div>`;
 }
 // Gastos directos: what already left the account (QR, debit, transfers), outside any card statement.
+function autorizacionesMP(mes) {
+  const xs = (buzon.autorizaciones || []).filter(p => p.fecha.slice(0, 7) === mes);
+  if (!xs.length) return '';
+  return `<div class="card"><h2>Mercado Pago · Pendientes de confirmación</h2>
+    <p class="muted">Estas autorizaciones todavía no se suman al total. Si se confirman, pasan a gastos.</p>
+    ${xs.map(p => `<div class="prow"><span class="rtxt">${esc(p.comercio || 'Pago online')}<span class="mmeta">${esc(p.fecha.slice(8) + '/' + p.fecha.slice(5,7))}</span></span><b>${p.moneda === 'ARS' ? $(p.monto) : esc(p.moneda) + ' ' + fmt.format(p.monto)}</b></div>`).join('')}</div>`;
+}
+
 function renderEsteMes() {
   const clas = clasificarPagos(), k = ui.hoyMes || mesHoy(), mesN = mesPalabra(k), yo = state.principal, tipoDe = c => c.peaje ? 'peaje' : c.sit === 'cuenta' ? 'qr' : 'transf';
   const suma = (ys, pid) => ys.reduce((a, c) => a + c.pesos * (pid ? fracDet(c, pid) : 1), 0), n = ys => `${ys.length} pago${ys.length === 1 ? '' : 's'}`;
@@ -1317,6 +1325,7 @@ function renderEsteMes() {
   const pid = ui.hoyPers || yo, xs = ui.hoyPers ? mesXs.filter(c => fracDet(c, pid) > 0) : mesXs, de = t => xs.filter(c => c.tipo === t), peajes = de('peaje'), sinCat = xs.filter(c => !c.cat && !c.peaje);
   let h = lider(`${pid === yo ? (k === mesHoy() ? 'Ya gastaste' : 'Gastaste') : esc(nombre(pid)) + ' gastó'} en ${mesN}`, $0(suma(xs, pid)), `${pid === yo ? 'Tu parte. ' : ''}Es plata que ya salió de la cuenta: las tarjetas de crédito van aparte.`);
   if (gente.length > 1) h += tiraTotales(gente, 'hoyPers');
+  if (pid === yo) h += autorizacionesMP(k);
   const act = buzon.actualizado ? new Date(buzon.actualizado).toLocaleString('es-AR', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
   const conexion = `<p class="muted" style="margin:0 0 10px">${act ? `Última lectura: ${act} · ${buzon.pagos.length} pagos guardados.` : 'Conectá Mercado Pago y tus mails, y los pagos aparecen acá solos.'}</p>${buzon.errores.map(e => `<p class="bad" style="margin:0 0 10px">${esc(e)}</p>`).join('')}<button class="${act ? '' : 'primary'}" onclick="abrirConexion()">${act ? 'Ver la conexión' : 'Conectar Mercado Pago y mails'}</button>`;
   const problema = !act || buzon.errores.length;
@@ -1385,7 +1394,7 @@ function abrirConexion() {
     <p class="muted">Un programa tuyo, en tu cuenta de Google, busca tus pagos cada 15 minutos y los deja en un archivo de tu Drive. Se hace una sola vez y desde la compu.</p>
     <ol class="pasos">
       <li><b>Crear el archivo donde se anotan los pagos.</b><br>${ok ? '<span class="ok">✓ Listo</span>' : drive.estado === 'ok' ? '<button class="small primary" onclick="crearBuzon()">Crear en mi Drive</button>' : 'Primero conectá Google Drive con el botón de arriba a la derecha.'}</li>
-      <li><b>Crear el programa.</b> Entrá a <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> con la misma cuenta. Borrá lo que aparece, pegá esto y guardá.<br><button class="small" ${ok ? '' : 'disabled'} onclick="copiarLector('gs')">Copiar el programa</button></li>
+      <li><b>Crear el programa.</b> Entrá a <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> con la misma cuenta. Borrá lo que aparece, pegá esto y guardá.<br><button class="small" ${ok ? '' : 'disabled'} onclick="copiarLector('gs')">Copiar el programa (con autorizaciones)</button></li>
       <li><b>Darle solo los permisos que necesita.</b> En ⚙ Configuración del proyecto, tildá "Mostrar el archivo de manifiesto". Volvé al editor, abrí <b>appsscript.json</b>, reemplazá todo por esto y guardá. Son: leer mails, usar tu Drive, consultar Mercado Pago y correr solo.<br><button class="small" ${ok ? '' : 'disabled'} onclick="copiarLector('json')">Copiar los permisos</button></li>
       <li><b>Poner tu clave de Mercado Pago.</b> La sacás de <a href="https://www.mercadopago.com.ar/developers/panel/app" target="_blank" rel="noopener">Tus integraciones</a>: creá una aplicación y copiá el <b>Access Token</b> de producción. Pegalo en ⚙ Configuración del proyecto → Propiedades de la secuencia de comandos, con el nombre <b>MP_TOKEN</b>.
         <div class="bad" style="font-size:13px;margin-top:4px">Esa clave da acceso a tu cuenta: no la mandes por chat ni la pegues en esta página. Si te equivocás, la podés renovar ahí mismo.</div></li>
@@ -2274,7 +2283,8 @@ function leerPagos(deNuevo) {   // the timer passes an event object here: only `
       datos.pagos = (datos.pagos || []).filter(function (p) { return p.id.indexOf('mail-') !== 0; });
       datos.mails = []; datos.actualizado = '';
     }
-    var antes = JSON.stringify([datos.pagos || [], datos.errores || []]);
+    var autorizaciones = datos.autorizaciones || [];
+    var antes = JSON.stringify([datos.pagos || [], datos.errores || [], autorizaciones]);
     var porId = {}, errores = [], vistos = {};
     (datos.pagos || []).forEach(function (p) { porId[p.id] = p; });
     (datos.mails || []).forEach(function (id) { vistos[id] = true; });
@@ -2282,9 +2292,11 @@ function leerPagos(deNuevo) {   // the timer passes an event object here: only `
 
     var token = PropertiesService.getScriptProperties().getProperty('MP_TOKEN');
     if (token) try {
-      var mp = pagosMercadoPago(token, dias).pagos;
+      var lectura = pagosMercadoPago(token, dias), mp = lectura.pagos;
       completarDestinos(mp, porId, function (ruta) { return mpGet(token, ruta); });
       mp.forEach(function (p) { porId[p.id] = p; });
+      // Replace the snapshot only after a successful search. Never book a hold as a payment.
+      autorizaciones = lectura.autorizaciones.filter(function (a) { return !porId[a.id]; });
     }
     catch (e) { errores.push('Mercado Pago: ' + e.message); }
 
@@ -2300,8 +2312,8 @@ function leerPagos(deNuevo) {   // the timer passes an event object here: only `
       .sort(function (a, b) { return a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0; });
     var ahora = new Date(), vieja = datos.actualizado ? ahora - new Date(datos.actualizado) : Infinity;
     // write only when there is news, or once an hour to show it is alive
-    if (JSON.stringify([pagos, errores]) !== antes || mails.length !== (datos.mails || []).length || vieja > 3600000)
-      archivo.setContent(JSON.stringify({ version: 1, actualizado: ahora.toISOString(), pagos: pagos, errores: errores, mails: mails }));
+    if (JSON.stringify([pagos, errores, autorizaciones]) !== antes || mails.length !== (datos.mails || []).length || vieja > 3600000)
+      archivo.setContent(JSON.stringify({ version: 1, actualizado: ahora.toISOString(), pagos: pagos, autorizaciones: autorizaciones, errores: errores, mails: mails }));
   } finally { lock.releaseLock(); }
 }
 
@@ -2315,7 +2327,7 @@ function mpGet(token, ruta) {
   return JSON.parse(r.getContentText());
 }
 function pagosMercadoPago(token, dias) {
-  var yo = String(mpGet(token, '/users/me').id), pagos = {}, tipos = {}, leidos = 0;
+  var yo = String(mpGet(token, '/users/me').id), pagos = {}, reservas = {}, tipos = {}, leidos = 0;
   for (var off = 0; off < 1000; off += 50) {
     var d = mpGet(token, '/v1/payments/search?payer.id=' + yo + '&range=date_created&begin_date=NOW-' + dias + 'DAYS&end_date=NOW&sort=date_created&criteria=desc&limit=50&offset=' + off);
     var xs = d.results || [];
@@ -2323,12 +2335,14 @@ function pagosMercadoPago(token, dias) {
       leidos++;
       var t = [p.operation_type, p.payment_type_id, p.status, cobradorDe(p) === yo ? 'cobrado por mí' : 'pagado por mí'].join('/');
       tipos[t] = (tipos[t] || 0) + 1;
+      var reserva = autorizacionMP(p, yo);
+      if (reserva) reservas[reserva.id] = reserva;
       var n = normalizarMP(p, yo);
       if (n) pagos[n.id] = n;
     });
     if (xs.length < 50) break;
   }
-  return { pagos: Object.keys(pagos).map(function (k) { return pagos[k]; }), leidos: leidos, tipos: tipos };
+  return { autorizaciones: Object.keys(reservas).map(function (id) { return reservas[id]; }), pagos: Object.keys(pagos).map(function (k) { return pagos[k]; }), leidos: leidos, tipos: tipos };
 }
 // Who received the money. Mercado Pago does not document where the name comes, so look at every field
 // that can hold one, except those of the payer and the card (that is the user).
@@ -2391,6 +2405,19 @@ function campos(o, pre) {
 }
 function cobradorDe(p) { return String(p.collector_id || (p.collector && p.collector.id) || ''); }
 // A Mercado Pago payment as the page wants it; null if it is not money the user paid.
+function autorizacionMP(p, yo) {
+  // The payer-filtered search may omit payer.id for virtual card purchases.
+  if (!p.id || p.status !== 'authorized' || p.status_detail !== 'pending_capture' ||
+      p.operation_type !== 'regular_payment' || cobradorDe(p) === yo ||
+      (p.payer && p.payer.id && String(p.payer.id) !== yo) ||
+      ['account_money', 'prepaid_card', 'debit_card'].indexOf(p.payment_type_id) < 0) return null;
+  var total = Number((p.transaction_details || {}).total_paid_amount || p.transaction_amount);
+  var ms = Date.parse(p.date_created);
+  if (!isFinite(ms) || !isFinite(total) || total <= 0) return null;
+  return { id: 'mp-' + p.id, fecha: fechaAR(ms), monto: redondo(total), moneda: p.currency_id || 'ARS',
+    comercio: String(p.description || p.statement_descriptor || '').slice(0, 80) };
+}
+
 function normalizarMP(p, yo) {
   if (cobradorDe(p) === yo) return null;                                    // money received
   if (['approved', 'refunded', 'charged_back'].indexOf(p.status) < 0) return null;   // rejected, pending, cancelled

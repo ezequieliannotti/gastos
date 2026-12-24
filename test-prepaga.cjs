@@ -37,3 +37,39 @@ assert.deepEqual([p.id,p.medio,p.prepaga,p.monto], ['mp-123','cuenta',true,100.2
 p.id = 'mp-456';
 assert.throws(() => ctx.recuperarPrepaga(), /duplicado/);
 assert.equal(writes, 1);
+
+// A payer-filtered search can return a hold with no payer ID.
+const hold = {...payment, payer: {}, payment_type_id:'account_money',
+  operation_type:'regular_payment', status:'authorized', status_detail:'pending_capture',
+  transaction_details:{total_paid_amount:110.20}};
+let rows = [hold,hold];
+ctx.mpGet = (_, path) => {
+  if (path === '/users/me') return {id:1};
+  assert.match(path, /search[?]payer.id=1&/);
+  if (!rows) throw Error('offline');
+  return {results:rows};
+};
+ctx.pagosDeMails = () => ({pagos:[], vistos:[]});
+data = {};
+ctx.leerPagos();
+ctx.leerPagos();
+assert.equal(data.autorizaciones.length, 1);
+assert.equal(data.autorizaciones[0].monto,110.20);
+assert.equal(data.pagos.length,0);
+const view = {buzon:data,esc:String,$:n=>n.toFixed(2)};
+vm.runInNewContext(html.slice(html.indexOf('function autorizacionesMP('),html.indexOf('function renderEsteMes(')),view);
+assert.match(view.autorizacionesMP(data.autorizaciones[0].fecha.slice(0,7)), /Servicio online.*110.20/);
+rows = null;
+ctx.leerPagos();
+assert.equal(data.autorizaciones.length,1);
+rows = [{...hold,status:'cancelled'}];
+ctx.leerPagos();
+assert.equal(data.autorizaciones.length + data.pagos.length,0);
+rows = [hold];
+ctx.leerPagos();
+rows = [{...hold,status:'approved',status_detail:'accredited'}];
+ctx.leerPagos();
+ctx.leerPagos();
+assert.equal(data.autorizaciones.length,0);
+assert.equal(data.pagos.length,1);
+assert.equal(data.pagos[0].monto,110.20);
