@@ -140,7 +140,7 @@ select.sincat { color: var(--warn); }
 .leyenda > * { display: flex; align-items: center; gap: 9px; width: 100%; padding: 8px 6px; margin: 0; border: 0; border-radius: var(--r-sm); font-size: 14px; text-align: left; background: none; min-height: 40px; }
 .leyenda i { width: 10px; height: 10px; border-radius: 3px; background: var(--c); flex: none; }
 .leyenda span { flex: 1; min-width: 0; } .leyenda small { color: var(--muted); font-size: 12.5px; margin-left: 5px; } .leyenda b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.leyenda button:hover, .leyenda button.on { background: var(--surface-2); }
+.leyenda .pctl { flex: 0 0 40px; text-align: right; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; } .leyenda button:hover, .leyenda button.on { background: var(--surface-2); }
 
 /* name + bar + amount: categories, shops, months */
 .barra { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; width: 100%; border: 0; background: none; padding: 7px 6px; border-radius: var(--r-sm); text-align: left; font-size: 14px; align-items: baseline; }
@@ -1568,11 +1568,12 @@ function variacion(ahora, antes, mas, contra) {
   return `<span class="delta ${igual ? 'igual' : (p > 0) === (mas === 'bien') ? 'baja' : 'sube'}">${igual ? '= igual' : `${p > 0 ? '▲' : '▼'} ${Math.abs(p) > 999 ? '+999' : Math.abs(p).toFixed(0)}%`}</span> <span class="muted chico">vs ${contra}</span>`;
 }
 // Bar in segments. xs: [{t, v, c: css variable, s: small text, id}]. campo: the ui field the legend filters by.
-function barraSeg(xs, campo) {
+// de: what the share is taken of, to show each part's %
+function barraSeg(xs, campo, de) {
   const tot = xs.reduce((a, x) => a + Math.max(0, x.v), 0), act = campo ? ui[campo] || '' : '';
   if (tot <= 0) return '';
   return `<div class="barseg ${act ? 'filtra' : ''}" aria-hidden="true">${xs.filter(x => x.v > 0).map(x => `<i class="${act === x.id ? 'on' : ''}" style="--c:var(${x.c});flex:${(x.v / tot).toFixed(4)} 1 0" title="${esc(x.t)}"></i>`).join('')}</div>
-    <div class="leyenda">${xs.map(x => { const cuerpo = `<i style="--c:var(${x.c})"></i><span>${x.t}${x.s ? `<small>${x.s}</small>` : ''}</span><b>${$0(x.v)}</b>`;
+    <div class="leyenda">${xs.map(x => { const cuerpo = `<i style="--c:var(${x.c})"></i><span>${x.t}${x.s ? `<small>${x.s}</small>` : ''}</span><b>${$0(x.v)}</b>${de > 0 ? `<span class="pctl">${txtPct(x.v / de * 100)}</span>` : ''}`;
       return campo ? `<button class="${act === x.id ? 'on' : ''}" aria-pressed="${act === x.id}" onclick="ui.${campo}='${act === x.id ? '' : x.id}';render()">${cuerpo}</button>` : `<div>${cuerpo}</div>`; }).join('')}</div>`;
 }
 // Name, amount, share and a bar. xs: [{n, v, on, atenuada, click, partes: [{v, c, est}]}]
@@ -1978,7 +1979,7 @@ function renderMensual() {
       ${grupo('tj', 'Tarjetas de crédito, mi parte', tj, 'c-gas', true)}${grupo('dir', 'QR, transferencias y peajes', dir, 'c-gas', true)}${grupo('fij', 'Gastos fijos', fijos, 'c-gas', true, mas('gasto', 'Agregar gasto fijo', true))}${grupo('var', 'Gastos del mes', delMes, 'c-gas', true, mas('gasto', 'Agregar gasto del mes'))}
       <div class="toolbar" style="margin:12px 0 0"><button class="small" onclick="copiarMesAnterior('${k}')">${ic('copy')}Copiar lo que falte de ${mesPalabra(kA)}</button></div></div></div>`;
   const cats = listaCats(gastoPorCategoria(k)), ingX = ing.map(f => ({ n: f.nombre, v: valorPresu(k, f), partes: [{ v: valorPresu(k, f), c: '--m-ing' }] })).filter(x => x.v).sort((x, y) => y.v - x.v);
-  h += `<div class="rail">${t.ingreso ? `<div class="card"><h2>A dónde va lo que entra</h2>${barraSeg([{ t: 'Gastos', v: t.gasto, c: '--m-gas' }, { t: 'Ahorro', v: t.ahorro, c: '--m-aho' }, { t: t.queda >= 0 ? 'Saldo libre' : 'Te pasaste', v: Math.abs(t.queda), c: t.queda >= 0 ? '--m-ing' : '--m-est' }])}</div>` : ''}
+  h += `<div class="rail">${t.ingreso ? `<div class="card"><h2>A dónde va lo que entra</h2>${barraSeg([{ t: 'Gastos', v: t.gasto, c: '--m-gas' }, { t: 'Ahorro', v: t.ahorro, c: '--m-aho' }, { t: t.queda >= 0 ? 'Saldo libre' : 'Te pasaste', v: Math.abs(t.queda), c: t.queda >= 0 ? '--m-ing' : '--m-est' }], '', t.ingreso)}</div>` : ''}
     ${ingX.length > 1 ? `<div class="card"><h2>De dónde viene</h2>${barras(ingX, { max: 8 })}</div>` : ''}${cats.length ? `<div class="card"><h2>Gastos por categoría <span class="sub">los conceptos sin categoría van con su nombre</span></h2>${barras(cats.map(c => ({ ...c, partes: [{ v: c.v, c: '--m-gas' }] })), { max: 8, campo: 'finCats' })}</div>` : ''}</div></div>`;
   return h;
 }
