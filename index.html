@@ -247,6 +247,7 @@ tr:hover .notabtn, .notabtn:focus-visible { opacity: .7; } .connota .notabtn { o
 
 /* Finanzas, one month: groups */
 .grupo > summary b { margin-left: auto; font-variant-numeric: tabular-nums; } .grupo.pleg > summary::after { margin-left: 4px; }
+.gfin label { display: grid; gap: 5px; margin: 12px 0 0; font-size: 13.5px; color: var(--muted); } .gfin input, .gfin select { width: 100%; font-size: 16px; } .gfin p { margin: 10px 0 0; } .gfin p:empty { display: none; } .gfin .toolbar { margin: 14px 0 0; } .lnom select.catfila { display: block; max-width: 100%; margin-left: -6px; } .lnom select.sincat { color: var(--warn); }
 .ladd { margin: 8px 0 2px; } select.catfila { font-size: 13px; padding: 2px 6px; margin-top: 2px; background: transparent; color: var(--muted); }
 .flujo { display: grid; gap: 0; } .flujo .lrow > span:first-child { display: flex; align-items: center; gap: 9px; } .flujo i { width: 10px; height: 10px; border-radius: 3px; background: var(--c); flex: none; }
 .mesproy { border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); padding: 14px 16px; min-width: 0; } .mesproy h3 { margin: 0; font-size: 15px; } .mesproy .libre { font-size: 24px; font-weight: 680; letter-spacing: -.02em; font-variant-numeric: tabular-nums; margin: 2px 0 8px; } .meses3 { display: grid; gap: 14px; margin-bottom: 14px; }
@@ -1948,7 +1949,7 @@ function celdaPresu(k, f, cls) {
 function filaMensual(k, f) {
   const cp = copiaDe(k, f), nota = notaPresu(k, f.id), man = valorManual(k, f.id), ed = ui.presuEdita, au = f.auto && man === null;
   const est = au && autoTarjeta(k, f.auto) === null && estimadoTarjeta(k, f.auto) !== null;
-  return `<div class="lrow ${cp ? 'copiada' : ''}"><div class="lnom">${ed ? `<input type="text" value="${esc(f.nombre)}" aria-label="Nombre" onchange="renombrarFila('${f.id}',this.value)" style="width:100%">` : esc(f.nombre)}${f.auto ? ` <span class="tag ${est ? 'est' : 'mem'}">${est ? 'estimado' : man !== null ? 'a mano' : 'automático'}</span>` : ''}${ed ? selectCatFila(f) : f.cat && f.cat !== f.nombre ? `<div class="mmeta">${esc(f.cat)}</div>` : ''}</div>
+  return `<div class="lrow ${cp ? 'copiada' : ''}"><div class="lnom">${ed ? `<input type="text" value="${esc(f.nombre)}" aria-label="Nombre" onchange="renombrarFila('${f.id}',this.value)" style="width:100%">` : esc(f.nombre)}${f.auto ? ` <span class="tag ${est ? 'est' : 'mem'}">${est ? 'estimado' : man !== null ? 'a mano' : 'automático'}</span>` : ''}${selectCatFila(f)}</div>
     ${ed ? `<button class="small ghost" aria-label="Subir ${esc(f.nombre)}" onclick="moverFila('${f.id}',-1)">↑</button><button class="small ghost" aria-label="Bajar ${esc(f.nombre)}" onclick="moverFila('${f.id}',1)">↓</button>${f.auto ? '' : `<button class="small ghost danger" aria-label="Borrar ${esc(f.nombre)}" onclick="borrarFila('${f.id}')">${ic('x')}</button>`}`
       : `${celdaPresu(k, f, 'lval')}<button class="small ghost lnotabtn ${nota ? 'on' : ''}" title="Nota" aria-label="Nota de ${esc(f.nombre)}" onclick="abrirNotaPresu('${k}','${f.id}')">${ic('note')}</button>`}</div>${nota ? `<div class="nota lnota" onclick="abrirNotaPresu('${k}','${f.id}')">${esc(nota)}</div>` : ''}`;
 }
@@ -4112,9 +4113,55 @@ function aniosPresu() {
   return [...ys].sort();
 }
 function agregarFila(tipo) {
-  const n = prompt(tipo === 'ingreso' ? 'Nombre del ingreso (ej: Sueldo Teco):' : tipo === 'ahorro' ? 'Nombre (ej: Dólar MEP, Plazo fijo):' : 'Nombre del gasto (ej: Expensas, Limpieza, Nafta):');
+  if (tipo === 'gasto') return abrirGastoFin();
+  const n = prompt(tipo === 'ingreso' ? 'Nombre del ingreso (ej: Sueldo Teco):' : 'Nombre (ej: Dólar MEP, Plazo fijo):');
   if (!n || !n.trim()) return;
   state.presu.filas.push({ id: uid(), nombre: n.trim(), tipo }); save(); render();
+}
+// A new expense, with everything asked at once: what, how much and its category
+function abrirGastoFin() {
+  const k = mesActual(), bg = document.createElement('div'); bg.className = 'modal-bg'; bg.id = 'gfin';
+  bg.onclick = e => { if (e.target === bg) bg.remove(); };
+  bg.innerHTML = `<form class="modal gfin" style="max-width:440px" role="dialog" aria-label="Agregar gasto" onsubmit="guardarGastoFin('${k}');return false">
+    <h3>Agregar gasto</h3><div class="muted">${mesNombre(k)}</div>
+    <label>En qué<input type="text" id="gfNom" autocomplete="off" list="gfLista" placeholder="Comercio o concepto" enterkeyhint="next" oninput="sugerirGastoFin()"></label>
+    <datalist id="gfLista">${state.presu.filas.filter(f => f.tipo === 'gasto' && !f.auto).map(f => `<option value="${esc(f.nombre)}">`).join('')}</datalist>
+    <label>Monto<input type="text" id="gfMonto" inputmode="decimal" autocomplete="off" placeholder="$" enterkeyhint="done" oninput="sugerirGastoFin()"></label>
+    <label>Categoría<select id="gfCat" onchange="elegirCatFin(this)">${opcionesCat('')}</select></label>
+    <p class="muted chico" id="gfAviso" aria-live="polite">Si lo pagaste con Visa o Mastercard no lo cargues acá: ya viene en el resumen.</p><p class="bad" id="gfErr" role="alert"></p>
+    <div class="toolbar"><span class="sp"></span><button type="button" onclick="document.getElementById('gfin').remove()">Cancelar</button><button class="primary" type="submit">Agregar</button></div></form>`;
+  document.body.appendChild(bg); document.getElementById('gfNom').focus();
+}
+function elegirCatFin(s) {
+  if (s.value === '_nueva') { const c = pedirCategoria() || ''; s.innerHTML = opcionesCat(c); if (c) save(); }
+  s.dataset.tocada = '1'; sugerirGastoFin();
+}
+// The row where an expense goes: one with the same name, unless it is of another category
+const filaParaGasto = (nom, cat) => { const n = sinTildes(nom.trim()); return n && state.presu.filas.find(f => f.tipo === 'gasto' && !f.auto && sinTildes(f.nombre.trim()) === n && (!cat || !f.cat || f.cat === cat)); };
+const catSugerida = nom => { const f = filaParaGasto(nom); return f && f.cat ? f.cat : nom.trim() ? categoriaAuto({ desc: nom.trim(), tarjeta: '', cuota: '' }) || '' : ''; };
+function sugerirGastoFin() {
+  const k = mesActual(), v = id => document.getElementById(id), nom = v('gfNom').value, s = v('gfCat');
+  if (!s.dataset.tocada) s.value = catSugerida(nom);
+  const f = filaParaGasto(nom, s.value), hay = f ? valorPresu(k, f) : 0, m = parsePlata(v('gfMonto').value);
+  v('gfErr').textContent = '';
+  v('gfAviso').textContent = hay ? `Ya tenés ${f.nombre} con ${$(hay)} este mes: se suma${m ? ` y queda en ${$(hay + m)}` : ''}.` : 'Si lo pagaste con Visa o Mastercard no lo cargues acá: ya viene en el resumen.';
+}
+function guardarGastoFin(k) {
+  const v = id => document.getElementById(id).value, nom = v('gfNom').trim(), m = parsePlata(v('gfMonto')), falla = (t, id) => { document.getElementById('gfErr').textContent = t; document.getElementById(id).focus(); };
+  if (!nom) return falla('Escribí en qué gastaste.', 'gfNom');
+  if (Number.isNaN(m)) return falla('No entendí el monto. Escribilo como 25.000 o 25000.', 'gfMonto');
+  const f = sumarGastoFin(k, nom, m, v('gfCat'));
+  document.getElementById('gfin').remove(); save(); render();
+  toast(`✓ ${f.nombre}${m ? ': ' + $(valorPresu(k, f)) + ' en ' + mesPalabra(k) : ' agregado'}${f.cat ? ' · ' + f.cat : ''}`);
+}
+// m null: only the concept, to fill it in later. On an existing row the amount adds to what is there, typed or detected
+function sumarGastoFin(k, nom, m, cat) {
+  let f = filaParaGasto(nom, cat);
+  if (!f) state.presu.filas.push(f = { id: uid(), nombre: nom, tipo: 'gasto' });
+  if (cat) f.cat = cat;
+  if (m !== null) { const vs = state.presu.valores[k] = state.presu.valores[k] || {}; vs[f.id] = Math.round((valorPresu(k, f) + m) * 100) / 100; marcaCopia(k, f.id, 'ok'); }
+  versionDatos++;
+  return f;
 }
 function setCatFila(id, cat) {
   if (cat === '_nueva') {
