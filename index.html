@@ -852,10 +852,16 @@ function proyeccion(k, pid = state.principal, clas = clasificarPagos()) {
       if (i < 0 || i >= c.cuotas || !fracDet(c, pid)) continue;
       nuevos.push({ cat: c.cat || '', d: c.comercio || 'Pago', c: c.cuotas > 1 ? `cuota ${i + 1}/${c.cuotas}` : '', parte: fracDet(c, pid), desc: (c.comercio || 'Pago') + (c.nota ? ' · ' + c.nota : ''), monto: pesosDet(c, c.montoCuota) * fracDet(c, pid), nota: [c.cuotas > 1 ? `cuota ${i + 1} de ${c.cuotas}` : '', c.cat].filter(Boolean).join(' · '), fecha: c.fecha, abrir: `abrirPago('${c.id}')` });
     }
-    const prox = k0 && mesesEntre(k0, k) === 1;
+    // Una compra detectada reemplaza una sola previsión del mismo ciclo.
+    const disponibles = nuevos.filter(x => !x.c || x.c.startsWith('cuota 1/'));
     const repetidos = repetidosTarjeta(t, pid)
-      .filter(r => !prox || !nuevos.some(x => mismoComercio(x.desc, r.desc) && Math.abs(x.monto - r.monto) <= 0.2 * r.monto))   // already detected this month
-      .map(r => ({ ...r, nota: 'todos los meses' + (r.cat ? ' · ' + r.cat : ''), id: 'r-' + t + '-' + comercio(r.desc).replace(/[^\w]+/g, '_') })).map(r => ({ ...r, fuera: !!(state.proyNo || {})[r.id] }));
+      .filter(r => {
+        const i = disponibles.findIndex(x => mismoComercio(x.d, r.desc) && Math.abs(x.monto - r.monto) <= 0.2 * r.monto);
+        if (i < 0) return true;
+        disponibles.splice(i, 1);
+        return false;
+      })
+      .map(r => ({ ...r, nota: 'Estimado según el último resumen' + (r.cat ? ' · ' + r.cat : ''), id: 'r-' + t + '-' + comercio(r.desc).replace(/[^\w]+/g, '_') })).map(r => ({ ...r, fuera: !!(state.proyNo || {})[r.id] }));
     const s = a => a.reduce((x, y) => x + (y.fuera ? 0 : y.monto), 0);
     tarjetas.push({ t, real: false, cuotas, nuevos, repetidos, total: s(cuotas) + s(nuevos) + s(repetidos) });
   }
@@ -1252,7 +1258,7 @@ function datosProx(k, pid) {
     const mes = state.meses[k], porFecha = (a, b) => a.f.localeCompare(b.f) || b.m - a.m;
     const grupos = x.real
       ? [{ tit: '', xs: mes.gastos.filter(g => g.tarjeta === x.t && fracDe(g, pid)).map(g => ({ f: g.fecha || '', d: g.desc, c: g.cuota ? 'cuota ' + g.cuota : '', m: r(montoPesos(g, mes) * fracDe(g, pid)), p: fracDe(g, pid) })).sort(porFecha) }]
-      : [['Compras nuevas', 'nuevos'], ['Cuotas que ya venían', 'cuotas'], ['Todos los meses', 'repetidos']].map(([tit, g]) => ({ tit, xs: x[g].filter(y => !y.fuera).map(y => ({ f: g === 'repetidos' ? '' : y.fecha || '', d: y.d || y.desc, c: y.c || '', m: r(y.monto), p: y.parte || 1 })).sort(porFecha) })).filter(g => g.xs.length);
+      : [['Compras nuevas', 'nuevos'], ['Cuotas que ya venían', 'cuotas'], ['Todos los meses · estimados', 'repetidos']].map(([tit, g]) => ({ tit, xs: x[g].filter(y => !y.fuera).map(y => ({ f: g === 'repetidos' ? '' : y.fecha || '', d: y.d || y.desc, c: g === 'repetidos' ? 'Estimado según el último resumen' : y.c || '', m: r(y.monto), p: y.parte || 1 })).sort(porFecha) })).filter(g => g.xs.length);
     return { t: x.t, real: x.real, total: r(x.total), grupos };
   }) };
 }
@@ -1466,6 +1472,10 @@ function vistaDe(pid) {
     periodos.push(periodo(ultimo, true));
   }
   periodos.push(periodo(proximo, false));
+  // Una tarjeta puede haber cerrado antes de recibir el PDF.
+  const siguiente = sumarMes(proximo, 1);
+  if (clasificarPagos().some(c => c.sit === 'pendiente' && c.mes === siguiente && fracDet(c, pid) > 0))
+    periodos.push(periodo(siguiente, false));
   const [principal, ...otros] = periodos;
   return { nombre: nombre(pid), ...principal, otros };
 }
