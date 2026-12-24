@@ -573,7 +573,29 @@ const BUZON_NOMBRE = 'gastos-pagos-detectados.json';
 const BUZON_KEY = 'gastosTarjetas.buzon';
 const DIA = 86400000;
 let buzon = { id: null, pagos: [], actualizado: '', errores: [] };
-try { const b = JSON.parse(localStorage.getItem(BUZON_KEY)); if (b && Array.isArray(b.pagos)) buzon = b; } catch (e) {}
+function incluirDebitosMP(b, anterior) {
+  // El buzón solo admite autorizaciones de saldo, prepaga y débito.
+  const fechas = anterior && anterior.id === b.id ? anterior.fechasMP || {} : {};
+  const reservas = new Map();
+  for (const p of b.autorizaciones || []) {
+    if (!p || !/^mp-\d+$/.test(p.id) || !(p.monto > 0) || !p.fecha) continue;
+    reservas.set(p.id, p);
+  }
+  const fechasMP = {};
+  const pagos = b.pagos.map(p => {
+    const fecha = fechas[p.id] || reservas.get(p.id)?.fecha;
+    reservas.delete(p.id);
+    if (!fecha || p.fuente !== 'mp') return p;
+    fechasMP[p.id] = fecha;
+    return { ...p, fecha };
+  });
+  for (const p of reservas.values()) {
+    fechasMP[p.id] = p.fecha;
+    pagos.push({ ...p, fuente: 'mp', medio: 'cuenta', tipo: 'compra', cuotas: 1 });
+  }
+  return { ...b, pagos, fechasMP, autorizaciones: [] };
+}
+try { const b = JSON.parse(localStorage.getItem(BUZON_KEY)); if (b && Array.isArray(b.pagos)) buzon = incluirDebitosMP(b, b); } catch (e) {}
 
 // ----- dates and months -----
 const isoDe = f => f && f.y ? f.y + '-' + String(f.m).padStart(2, '0') + '-' + String(f.d).padStart(2, '0') : '';
@@ -939,7 +961,7 @@ async function leerBuzon(forzar) {
     else if (f.id !== buzon.id || f.modifiedTime !== buzon.mod) {
       const d = await (await driveApi(`${DAPI}/files/${f.id}?alt=media`)).json();
       const antes = new Set(buzon.pagos.map(p => p.id));
-      buzon = { id: f.id, mod: f.modifiedTime, autorizaciones: Array.isArray(d.autorizaciones) ? d.autorizaciones : [], pagos: Array.isArray(d.pagos) ? d.pagos : [], actualizado: d.actualizado || '', errores: Array.isArray(d.errores) ? d.errores : [] };
+      buzon = incluirDebitosMP({ id: f.id, mod: f.modifiedTime, autorizaciones: Array.isArray(d.autorizaciones) ? d.autorizaciones : [], pagos: Array.isArray(d.pagos) ? d.pagos : [], actualizado: d.actualizado || '', errores: Array.isArray(d.errores) ? d.errores : [] }, buzon);
       guardarBuzon();
       const n = buzon.pagos.filter(p => !antes.has(p.id)).length;
       if (n && antes.size) toast(`✓ ${n} pago${n === 1 ? ' nuevo detectado' : 's nuevos detectados'}`);
@@ -1308,14 +1330,6 @@ function cardLinks(porP, k) {
     ${xs.map(({ p }) => { const si = linkDe(p.id); return `<div class="prow"><span class="rtxt"><span>${esc(p.nombre)}</span><span class="mmeta">${si ? '<span class="ok">● Link activo</span>' : 'Sin link'}</span></span><span class="acc">${si ? `<button class="ghost" title="Ver, copiar o anular el link" aria-label="Opciones del link de ${esc(p.nombre)}" onclick="abrirLink('${p.id}',event)">${ic('more')}</button><button class="small ghost" onclick="copiarLink('${p.id}')">${ic('copy')}Copiar link</button><button class="small" onclick="mandarLink('${p.id}')">Mandar</button>` : `<button class="ghost" title="Copiar el detalle como texto" aria-label="Copiar detalle de ${esc(p.nombre)}" onclick="copiarProx('${k}','${p.id}',event)">${ic('copy')}</button><button class="small" onclick="abrirLink('${p.id}',event)">${ic('link')}Crear</button>`}</span></div>`; }).join('')}</div>`;
 }
 // Gastos directos: what already left the account (QR, debit, transfers), outside any card statement.
-function autorizacionesMP(mes) {
-  const xs = (buzon.autorizaciones || []).filter(p => p.fecha.slice(0, 7) === mes);
-  if (!xs.length) return '';
-  return `<div class="card"><h2>Mercado Pago · Pendientes de confirmación</h2>
-    <p class="muted">Estas autorizaciones todavía no se suman al total. Si se confirman, pasan a gastos.</p>
-    ${xs.map(p => `<div class="prow"><span class="rtxt">${esc(p.comercio || 'Pago online')}<span class="mmeta">${esc(p.fecha.slice(8) + '/' + p.fecha.slice(5,7))}</span></span><b>${p.moneda === 'ARS' ? $(p.monto) : esc(p.moneda) + ' ' + fmt.format(p.monto)}</b></div>`).join('')}</div>`;
-}
-
 function renderEsteMes() {
   const clas = clasificarPagos(), k = ui.hoyMes || mesHoy(), mesN = mesPalabra(k), yo = state.principal, tipoDe = c => c.peaje ? 'peaje' : c.sit === 'cuenta' ? 'qr' : 'transf';
   const suma = (ys, pid) => ys.reduce((a, c) => a + c.pesos * (pid ? fracDet(c, pid) : 1), 0), n = ys => `${ys.length} pago${ys.length === 1 ? '' : 's'}`;
@@ -1325,7 +1339,6 @@ function renderEsteMes() {
   const pid = ui.hoyPers || yo, xs = ui.hoyPers ? mesXs.filter(c => fracDet(c, pid) > 0) : mesXs, de = t => xs.filter(c => c.tipo === t), peajes = de('peaje'), sinCat = xs.filter(c => !c.cat && !c.peaje);
   let h = lider(`${pid === yo ? (k === mesHoy() ? 'Ya gastaste' : 'Gastaste') : esc(nombre(pid)) + ' gastó'} en ${mesN}`, $0(suma(xs, pid)), `${pid === yo ? 'Tu parte. ' : ''}Es plata que ya salió de la cuenta: las tarjetas de crédito van aparte.`);
   if (gente.length > 1) h += tiraTotales(gente, 'hoyPers');
-  if (pid === yo) h += autorizacionesMP(k);
   const act = buzon.actualizado ? new Date(buzon.actualizado).toLocaleString('es-AR', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
   const conexion = `<p class="muted" style="margin:0 0 10px">${act ? `Última lectura: ${act} · ${buzon.pagos.length} pagos guardados.` : 'Conectá Mercado Pago y tus mails, y los pagos aparecen acá solos.'}</p>${buzon.errores.map(e => `<p class="bad" style="margin:0 0 10px">${esc(e)}</p>`).join('')}<button class="${act ? '' : 'primary'}" onclick="abrirConexion()">${act ? 'Ver la conexión' : 'Conectar Mercado Pago y mails'}</button>`;
   const problema = !act || buzon.errores.length;
@@ -2428,7 +2441,8 @@ function normalizarMP(p, yo) {
   var medio = { credit_card: 'credito', debit_card: 'debito', prepaid_card: 'cuenta', account_money: 'cuenta', bank_transfer: 'cuenta', digital_currency: 'otra' }[p.payment_type_id] || '';
   var marca = /master/.test(p.payment_method_id || '') ? 'Mastercard' : /visa/.test(p.payment_method_id || '') ? 'Visa' : '';
   if (medio === 'credito' && !marca) medio = 'otra';                        // Amex, Naranja, Cabal...
-  var ts = new Date(p.date_approved || p.date_created);
+  var esDirecto = p.operation_type === 'regular_payment' && ['account_money', 'prepaid_card', 'debit_card'].indexOf(p.payment_type_id) >= 0;
+  var ts = new Date((esDirecto && p.date_created) || p.date_approved || p.date_created);
   return {
     id: 'mp-' + p.id, fuente: 'mp', ts: ts.toISOString(), fecha: fechaAR(ts.getTime()), monto: redondo(monto), bruto: redondo(bruto),
     moneda: p.currency_id || 'ARS', comercio: String(p.statement_descriptor || p.description || '').slice(0, 80),
