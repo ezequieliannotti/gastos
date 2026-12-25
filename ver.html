@@ -43,6 +43,16 @@ progress { width:100%; accent-color:var(--cuo); height:9px }
 .finCuotas summary b { font-size:15px; }
 .finCuotas p { margin:3px 0; }
 .finCuotas .fila { font-size:13px; }
+.compromisos h2 { font-size:17px; margin:0 0 3px; color:var(--text) }
+.compLey { display:flex; gap:6px 16px; flex-wrap:wrap; margin:12px 0 4px; font-size:13px }
+.compLey i { display:inline-block; width:11px; height:11px; border-radius:3px; margin-right:6px }
+.compFirme { background:var(--nue) }
+.compFijo { background:repeating-linear-gradient(135deg,#f6c554 0 4px,#dda128 4px 7px) }
+.compFila { margin:13px 0 }
+.compMes { display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px; font-size:14px }
+.compActiva { color:var(--visa); font-weight:700 }
+.compBar { display:flex; background:var(--border); height:8px; border-radius:5px; overflow:hidden; margin-top:5px }
+.compMas { padding:6px 0; border:none; color:var(--visa); background:none; font:inherit; cursor:pointer }
 </style></head><body><main id="m"><p class="muted">Cargando…</p></main>
 <script>
 // Read only. The link carries, after the #, where the data is and the secret key: that part never reaches the site.
@@ -95,6 +105,46 @@ function finCuotas(d) {
     el('p','muted', (fin.filas.length === 1 ? 'Esta cuota ya no se cobra ' : 'Estas cuotas ya no se cobran ') + prox + '.'));
   for (const {tarjeta,x} of fin.filas) caja.append(el('div','fila',
     el('div','',x.d, el('div','muted',tarjeta + ' · ' + x.c)), el('b','',importe(x))));
+  return [caja];
+}
+function graficoCompromisos(ms, seleccionado) {
+  if (!ms?.length) return [];
+  const pesos = n => '$ ' + Math.round(n).toLocaleString('es-AR');
+  const max = Math.max(1,...ms.map(x=>x.firme+x.est));
+  const total = ms.reduce((s,x)=>s+x.firme,0);
+  const caja = el('section','card compromisos',el('h2','','Lo ya comprometido'),
+    el('p','muted',pesos(total)+' en cuotas y compras hasta '+ms[ms.length-1].mes.toLowerCase()),
+    el('div','compLey',el('span','',el('i','compFirme'),'Cuotas y compras'),
+      el('span','',el('i','compFijo'),'Fijos estimados')));
+  const filas = ms.map(x=>{
+    const barra = el('div','compBar');
+    barra.setAttribute('aria-hidden','true');
+    for (const [tipo,n] of [['compFirme',x.firme],['compFijo',x.est]]) {
+      const tramo = el('i',tipo);
+      tramo.style.width = Math.max(0,n/max*100)+'%';
+      barra.append(tramo);
+    }
+    const fila = el('div','compFila',el('div','compMes'+(x.mes===seleccionado?' compActiva':''),
+      el('span','',x.mes),el('b','',pesos(x.firme+x.est))),barra);
+    const detalle = 'Cuotas y compras '+pesos(x.firme)+' · Fijos estimados '+pesos(x.est);
+    fila.title = detalle;
+    fila.setAttribute('role','img');
+    fila.setAttribute('aria-label',x.mes+' · '+detalle);
+    return fila;
+  });
+  caja.append(...filas.slice(0,6));
+  if (filas.length>6) {
+    const mas = el('button','compMas',''), resto = el('div','',...filas.slice(6));
+    const mostrar = abierto => {
+      resto.hidden = !abierto;
+      mas.textContent = abierto ? 'Ver menos' : 'Ver '+(filas.length-6)+(filas.length===7?' mes más':' meses más');
+      mas.setAttribute('aria-expanded',String(abierto));
+    };
+    mostrar(false);
+    mas.onclick = () => mostrar(resto.hidden);
+    caja.append(resto,mas);
+  }
+  caja.append(el('p','muted','Importes en pesos estimados, sin impuestos. Los fijos se incluyen en cada barra.'));
   return [caja];
 }
 function pintar(datos, indice = 0) {
@@ -151,6 +201,7 @@ function pintar(datos, indice = 0) {
     m.append(c);
   }
   m.append(el('p', 'muted', (d.tarjetas.length ? '' : 'Todavía no hay gastos para este mes. ') + 'Actualizado el ' + act.toLocaleString('es-AR', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) + '.'));
+  m.append(...graficoCompromisos(datos.compromisos, d.mes));
 }
 function aviso(t) { document.getElementById('m').replaceChildren(el('h1', '', 'Mis gastos'), el('div', 'card', t)); }
 let lectura = 0, ultimaVista = '';
