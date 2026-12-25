@@ -355,6 +355,9 @@ body.dragging::after { content: "Soltá los PDF acá"; position: fixed; inset: 1
 .formUSD {display:grid; gap:12px; margin:12px 0}
 .formUSD label {display:grid; gap:4px; min-width:0}
 .formUSD input,.formUSD select {width:100%;min-width:0;font-size:16px}
+button.recienteInicio { width:100%; text-align:left; background:transparent; border:0; border-bottom:1px solid var(--border); border-radius:0; padding:10px 0; color:var(--text); font:inherit; white-space:normal; }
+.recienteInicio .importeReciente {display:grid; gap:3px; text-align:right; font-variant-numeric:tabular-nums}
+.recienteInicio .importeReciente .mmeta {color:var(--accent-strong)}
 </style>
 </head>
 <body>
@@ -1084,7 +1087,7 @@ async function leerBuzon(forzar) {
 }
 // Redraw only where payments are shown, and never under somebody who is typing or in a dialog.
 function repintarPagos() {
-  if (!['prox', 'presu', 'hoy', 'resumen'].includes(ui.tab) || document.querySelector('.modal-bg')) return;
+  if (!['inicio', 'prox', 'presu', 'hoy', 'resumen'].includes(ui.tab) || document.querySelector('.modal-bg')) return;
   const a = document.activeElement;
   if (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) return;
   render();
@@ -1168,7 +1171,7 @@ function abrirPago(id) {
       ${personasOrden().filter(p => p.id !== state.principal).map(p => `<option value="m|${p.id}" ${mitad === p.id ? 'selected' : ''}>Mitad con ${esc(p.nombre)}</option>`).join('')}</select></label>
     <label style="display:block;margin-top:10px">Categoría<select id="peCat" style="${campo}" onchange="campoNuevo(this)">${opcionesCat(c.cat)}</select></label>${nueva('peCat', 'Nombre de la nueva categoría')}
     ${c.medio === 'credito' && c.sit === 'pendiente' ? `<label style="display:block;margin-top:10px">Tarjeta${c.ult4 ? ` <span class="muted">· vale para todas las compras de la terminada en ${esc(c.ult4)}</span>` : ''}<select id="peTarj" style="${campo}">${ORDEN_TARJ.map(t => `<option ${c.tarjeta === t ? 'selected' : ''}>${t}</option>`).join('')}</select></label>` : ''}
-    ${c.fuente === 'bbva' && c.medio === 'credito' ? `<label style="display:block;margin-top:10px">Cuotas <span class="muted">· el aviso del banco no lo dice</span><input type="number" id="peCuotas" min="1" max="48" inputmode="numeric" value="${c.cuotas}" style="${campo};font-size:16px"></label>` : ''}
+    ${c.sit === 'pendiente' && c.medio === 'credito' ? `<label style="display:block;margin-top:10px">Cuotas <span class="muted">· 1 para pago único</span><input type="number" id="peCuotas" min="1" max="48" inputmode="numeric" value="${c.cuotas}" style="${campo};font-size:16px"></label>` : ''}
     ${enCuenta ? `<label style="display:block;margin-top:10px">Dónde se suma en Finanzas${selectFila(c, `id="peFila" style="${campo}" onchange="campoNuevo(this)"`)}</label>${nueva('peFila', 'Nombre de la nueva fila, por ejemplo: Verdulería')}` : `<p class="muted" style="font-size:12.5px;margin:10px 0 0">Cuando subas el resumen, todo esto pasa solo a ese gasto${c.cuotas > 1 ? ' y a sus próximas cuotas' : ''}.</p>`}
     <div class="toolbar" style="margin-top:12px"><span class="sp"></span><button onclick="document.getElementById('pedit').remove()">Cancelar</button><button class="primary" onclick="guardarPago('${esc(id)}')">Guardar</button></div>
     <button class="small ghost danger" style="margin-top:8px" onclick="document.getElementById('pedit').remove();ajustarPago('${esc(id)}',{no:true})">No es un gasto: descartarlo</button>${c.peaje ? `<button class="small ghost" style="margin-top:8px" onclick="document.getElementById('pedit').remove();ajustarPago('${esc(id)}',{peaje:false})">No es peaje</button>` : ''}</div>`;
@@ -1485,8 +1488,12 @@ function renderEsteMes() {
 // The bank's mail gives the total and never the installments: until the user says, the whole purchase counts in one month.
 // Asked for the ones that matter, except shops that in the statements were always charged in one payment (fuel, insurance).
 const MIN_CUOTAS = 30000;
+const RE_ESTACION = /\b(?:YPF|SHELL|AXION|PUMA\s*ENERGY|GULF|REFINOR|VOY\s+ENERGIA|ESTACION\s+DE\s+SERVICIO)(?=\d|\b)/;
+function esCombustible(c) {
+  return c.cat === 'Combustible' || RE_ESTACION.test(sinTildes(c.comercio).toUpperCase());
+}
 function faltanCuotas(clas = clasificarPagos()) {
-  const cs = clas.filter(c => c.sit === 'pendiente' && c.fuente === 'bbva' && !c.cuotasMano && c.cuotas === 1 && c.moneda === 'ARS' && c.bruto >= MIN_CUOTAS);
+  const cs = clas.filter(c => c.sit === 'pendiente' && c.fuente === 'bbva' && !c.cuotasMano && c.cuotas === 1 && c.moneda === 'ARS' && c.bruto >= MIN_CUOTAS && !esCombustible(c));
   if (!cs.length) return [];
   const gs = Object.values(state.meses).flatMap(m => m.gastos.filter(g => g.seccion === 'consumos' && g.tarjeta !== 'Manual'));
   return cs.filter(c => { const suyos = gs.filter(g => mismoComercio(c.comercio, g.desc)); return !suyos.length || suyos.some(g => g.cuota); })
@@ -1501,6 +1508,25 @@ function alertaCuotas(clas) {
 }
 
 // Main screen: every detected payment still without a category (or waiting for an answer), to sort out right there.
+function recientesInicio(clas) {
+  const xs = clas.filter(c => ['pendiente','cuenta','transferencia'].includes(c.sit))
+    .sort((a,b) => b.fecha.localeCompare(a.fecha) || (Date.parse(b.ts)||0) - (Date.parse(a.ts)||0));
+  if (!xs.length) return '';
+  const limite = ui.limiteRecientes || 4;
+  const filas = xs.slice(0, limite).map(c => {
+    const quien = partesDet(c).map(p => nombre(p.de)).join(' y ');
+    const medio = c.tarjeta || (c.sit === 'transferencia' ? 'Transferencia' : 'QR o débito');
+    const cuotas = c.sit === 'pendiente' ? (c.cuotas > 1 ? c.cuotas + ' cuotas' : '1 pago') : '';
+    const detalle = [fechaCorta(c.fecha), medio, c.ult4, cuotas].filter(Boolean).join(' · ');
+    const importe = c.moneda === 'USD' ? monedaProx(0,c.monto) : $(c.monto);
+    return `<button type="button" class="reng recienteInicio" onclick="abrirPago('${esc(c.id)}')">
+      <span class="rtxt"><span class="fechaCompra">${esc(quien)}</span><span class="rnom">${esc(sinMerpago(c.comercio || 'Pago'))}</span>
+      <span class="mmeta">${esc(detalle)}</span></span><span class="importeReciente"><b>${importe}</b><span class="mmeta">Editar</span></span></button>`;
+  }).join('');
+  return `<div class="card"><h2>Últimos consumos <span class="sub">Tuyos y de las adicionales · importes completos</span></h2>${filas}
+    ${xs.length>limite ? `<button class="small ghost" onclick="ui.limiteRecientes=${limite+10};render()">Ver más</button>` : ''}
+    ${limite>4 ? '<button class="small ghost" onclick="ui.limiteRecientes=4;render()">Ver menos</button>' : ''}</div>`;
+}
 function bandejaPagos() {
   if (!buzon.pagos.length) return '';
   const xs = clasificarPagos().filter(c => c.sit === 'revisar' || (['pendiente', 'cuenta', 'transferencia'].includes(c.sit) && !c.cat && !c.peaje && fracDet(c, state.principal) > 0))
@@ -1959,7 +1985,7 @@ function renderInicio() {
   if (pen.copias.length) filas.push(pide('copy', sum(pen.copias.length, 'monto copiado sin confirmar', 'montos copiados sin confirmar'), 'Fijate si van en este mes', "ui.presuModo='comp';irA('presu')"));
   pen.deudas.slice().reverse().forEach(d => filas.push(pide('user', `${sum(d.n, 'persona te debe', 'personas te deben')} de ${mesPalabra(d.k)}`, '', `ui.mes='${d.k}';irA('resumen')`, $0(d.v))));
   const vs = vencimientos();
-  h += alertaCuotas(pen.clas) + `<div class="dos ini"><div class="pila">${bandejaPagos()}
+  h += `<div class="dos ini"><div class="pila">${recientesInicio(pen.clas)}${alertaCuotas(pen.clas)}${bandejaPagos()}
     <div class="card"><h2>Pendientes</h2>${filas.length ? `<div class="atencion">${filas.join('')}</div>` : `<p class="listo">${ic('check')}${pen.sinCat.length ? 'Fuera de lo de arriba, está todo al día' : 'Está todo al día'}</p>`}</div>
     <div class="card"><h2>Próximos vencimientos</h2>${vs.length ? vs.map(v => `<div class="reng toca" role="button" tabindex="0" onclick="${v.real ? `ui.mes='${v.k}';irA('resumen')` : `ui.proxMes='${v.k}';irA('prox')`}" onkeydown="if(event.key==='Enter')this.click()"><span class="rtxt"><span class="rnom"><span class="tag ${v.t.toLowerCase()}">${v.t}</span> ${enDias(v.fecha)}</span><span class="mmeta">${v.aprox ? 'cerca del' : 'el'} ${fechaCorta(v.fecha).slice(0, 5)} · ${v.real ? 'resumen completo' : 'todas las personas, estimado hasta ahora'}</span></span><b>${v.real ? '' : '≈ '}${$0(v.total)}${v.usd ? `<div class="mmeta">+ U$S ${fmt.format(v.usd)}</div>` : ''}</b></div>`).join('') : '<p class="muted" style="margin:0">Cuando subas un resumen aparecen las fechas.</p>'}</div></div>`;
   const cats = listaCats(gastoPorCategoria(k));
@@ -4143,7 +4169,7 @@ const GENERICOS = ['MERCADOLIBRE', 'MELI', 'MERCADOPAGO'];
 const PISTAS = [
   [/\b(COTO|CARREFOUR|MAXIDESC|JOSIMAR|JOSIMARSUPERM|DIA|VEA|JUMBO|DISCO|CHANGOMAS|VIQUEIRA|SUPERMERCADO|LA ANONIMA|CAMPOVERDE|MNBERAZMERCADO)\b/, 'Supermercado'],
   [/(PEDIDOSYA|RAPPI|MCDONALD|BURGER|MOSTAZA|ATILIOS|LUCCIANOS|VANSHELA|HELADO|PIZZ|CAFE|PARRILLA|RESTO)/, 'Comida y delivery'],
-  [/\b(YPF|SHELL|AXION|PUMA ENERGY|ESTACION DE SERVICIO)\b/, 'Combustible'],
+  [RE_ESTACION, 'Combustible'],
   [/\b(AUTOPISTAS|AUBASA|AUSA|PEAJE|SUBE|UBER|CABIFY|DIDI)\b/, 'Autopistas y transporte'],
   [/(METROGAS|EDENOR|EDESUR|AYSA|CLARO|TELMEX|TELECENTRO|MOVISTAR|PERSONAL FLOW|FIBERTEL)/, 'Servicios (luz, gas, internet, cel)'],
   [/(ALLIANZ|SEGUROS|FEDERACION PA|FPATRONAL|SANCOR|MAPFRE|ZURICH|LA CAJA)/, 'Seguros'],
