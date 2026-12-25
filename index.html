@@ -1173,7 +1173,7 @@ function abrirPago(id) {
     ${c.medio === 'credito' && c.sit === 'pendiente' ? `<label style="display:block;margin-top:10px">Tarjeta${c.ult4 ? ` <span class="muted">· vale para todas las compras de la terminada en ${esc(c.ult4)}</span>` : ''}<select id="peTarj" style="${campo}">${ORDEN_TARJ.map(t => `<option ${c.tarjeta === t ? 'selected' : ''}>${t}</option>`).join('')}</select></label>` : ''}
     ${c.sit === 'pendiente' && c.medio === 'credito' ? `<label style="display:block;margin-top:10px">Cuotas <span class="muted">· 1 para pago único</span><input type="number" id="peCuotas" min="1" max="48" inputmode="numeric" value="${c.cuotas}" style="${campo};font-size:16px"></label>` : ''}
     ${enCuenta ? `<label style="display:block;margin-top:10px">Dónde se suma en Finanzas${selectFila(c, `id="peFila" style="${campo}" onchange="campoNuevo(this)"`)}</label>${nueva('peFila', 'Nombre de la nueva fila, por ejemplo: Verdulería')}` : `<p class="muted" style="font-size:12.5px;margin:10px 0 0">Cuando subas el resumen, todo esto pasa solo a ese gasto${c.cuotas > 1 ? ' y a sus próximas cuotas' : ''}.</p>`}
-    <div class="toolbar" style="margin-top:12px"><span class="sp"></span><button onclick="document.getElementById('pedit').remove()">Cancelar</button><button class="primary" onclick="guardarPago('${esc(id)}')">Guardar</button></div>
+    <div class="toolbar" style="margin-top:12px"><span class="sp"></span><button onclick="document.getElementById('pedit').remove()">Cancelar</button><button class="primary" onclick="guardarPago('${esc(id)}')">${faltaValidarCredito(c) ? 'Confirmar titular y cuotas' : 'Guardar'}</button></div>
     <button class="small ghost danger" style="margin-top:8px" onclick="document.getElementById('pedit').remove();ajustarPago('${esc(id)}',{no:true})">No es un gasto: descartarlo</button>${c.peaje ? `<button class="small ghost" style="margin-top:8px" onclick="document.getElementById('pedit').remove();ajustarPago('${esc(id)}',{peaje:false})">No es peaje</button>` : ''}</div>`;
   document.body.appendChild(bg);
 }
@@ -1184,6 +1184,10 @@ function campoNuevo(sel) {
   if (!i.hidden) i.focus();
 }
 function guardarPago(id) {
+  const cu = document.getElementById('peCuotas'), nCu = cu ? Number(cu.value) : 0;
+  if (cu && (!Number.isInteger(nCu) || nCu < 1 || nCu > 48)) {
+    toast('Elegí entre 1 y 48 cuotas.'); cu.focus(); return;
+  }
   for (const s of ['peCat', 'peFila']) {   // checked before saving anything
     const e = document.getElementById(s), i = e && e.value === '_nueva' && document.getElementById(s + 'Nueva');
     if (i && !i.value.trim()) { toast('Escribí el nombre, o elegí otra opción de la lista'); i.focus(); return; }
@@ -1196,8 +1200,11 @@ function guardarPago(id) {
   // only what changed is stored: an untouched category keeps following its shop or its row
   if (cat !== c.cat) { recordarCat(id, cat); cambios.cat = cat; }
   if (sel && sel.value !== c.fila) { const f = recordarFila(id, sel.value, sel.value === '_nueva' ? document.getElementById('peFilaNueva').value : undefined); if (f === null) return; cambios.fila = f; }
-  const cu = document.getElementById('peCuotas'), nCu = cu ? Math.round(+cu.value) : 0;
-  if (nCu >= 1 && nCu <= 48 && nCu !== c.cuotas) cambios.cuotas = nCu;
+  if (cu) {
+    cambios.validado = true;
+    if (nCu !== c.cuotas) cambios.cuotas = nCu;
+    if (typeof c.asig === 'string' && v === c.asig) cambios.asig = v;
+  }
   const tj = document.getElementById('peTarj');
   if (tj && tj.value && tj.value !== c.tarjeta) {
     if (c.ult4) {   // the card number has one brand: what was answered before for its other purchases goes too
@@ -1214,7 +1221,7 @@ function guardarPago(id) {
   document.getElementById('pedit')?.remove();
   if (mitad) cambios.asig = { partes: [{ de: state.principal, frac: .5 }, { de: mitad, frac: .5 }] }; else if (v !== c.asig) cambios.asig = v;
   ajustarPago(id, { nota: nota || undefined, ...cambios });
-  if (cambios.fila) avisoFila(id, cambios.fila); else toast(sel ? '✓ Guardado' : '✓ Guardado: cuando subas el resumen pasa solo');
+  if (cambios.fila) avisoFila(id, cambios.fila); else toast(cu ? '✓ Consumo confirmado en Tarjetas' : '✓ Guardado');
 }
 // "What is it": written before the statement arrives, it goes to the statement line (and to its next installments).
 function abrirNotaPago(id) {
@@ -1413,7 +1420,7 @@ function renderProx() {
   const quien = !pid ? 'Todos van a pagar' : pid === yo ? 'Vas a pagar' : esc(nombre(pid)) + ' va a pagar';
   let h = lider(`${quien} de tarjetas en ${mesN}`, (estimado && total ? '≈ ' : '') + mostrarMonedas(suyos.flatMap(s => s.pr.tarjetas)), estimado ? '<span class="tag est">estimado</span> Todavía no incluye impuestos ni lo que se compre hasta el cierre.' : 'Según los resúmenes ya cargados.');
   h += '<div class="toolbar" style="margin-bottom:12px"><a class="small" href="?mi-vista" onclick="event.preventDefault();abrirMiVista()">Ver mis 3 meses</a></div>';
-  h += tiraTotales(porP.map(x => ({ p: x.p, total: x.pr.totTarj, monedas: mostrarMonedas(x.pr.tarjetas) })), 'proxPers', k) + alertaCuotas(clas);
+  h += tiraTotales(porP.map(x => ({ p: x.p, total: x.pr.totTarj, monedas: mostrarMonedas(x.pr.tarjetas) })), 'proxPers', k) + alertaCuotas(clas.filter(c => c.sit === 'pendiente' && c.mes === k && (!pid || fracDet(c,pid) > 0)));
   if (revisar.length) h += `<div class="card"><h2>Para revisar <span class="sub">${revisar.length} pago${revisar.length === 1 ? '' : 's'} que todavía no ${revisar.length === 1 ? 'se cuenta' : 'se cuentan'}</span></h2>${revisar.map(filaPago).join('')}</div>`;
 
   const orden = (a, b) => b.fecha.localeCompare(a.fecha) || b.monto - a.monto, linea = x => renglon({ ...x, fechaCompra: x.tipo === 'repetidos' ? '' : x.fecha, tag: x.t, meta: [x.nota, pid ? '' : x.per.nombre] });
@@ -1493,7 +1500,7 @@ function esCombustible(c) {
   return c.cat === 'Combustible' || RE_ESTACION.test(sinTildes(c.comercio).toUpperCase());
 }
 function faltanCuotas(clas = clasificarPagos()) {
-  const cs = clas.filter(c => c.sit === 'pendiente' && c.fuente === 'bbva' && !c.cuotasMano && c.cuotas === 1 && c.moneda === 'ARS' && c.bruto >= MIN_CUOTAS && !esCombustible(c));
+  const cs = clas.filter(c => faltaValidarCredito(c) && c.fuente === 'bbva' && c.cuotas === 1 && c.moneda === 'ARS' && c.bruto >= MIN_CUOTAS);
   if (!cs.length) return [];
   const gs = Object.values(state.meses).flatMap(m => m.gastos.filter(g => g.seccion === 'consumos' && g.tarjeta !== 'Manual'));
   return cs.filter(c => { const suyos = gs.filter(g => mismoComercio(c.comercio, g.desc)); return !suyos.length || suyos.some(g => g.cuota); })
@@ -1504,12 +1511,16 @@ function alertaCuotas(clas) {
   if (!xs.length) return '';
   return `<div class="copiasbox"><div><b>¿${xs.length === 1 ? 'Esta compra fue' : 'Estas compras fueron'} en cuotas?</b> El mail del banco no lo dice y por ahora ${xs.length === 1 ? 'se cuenta entera' : 'se cuentan enteras'} en un mes. En la app de BBVA ves el valor de la cuota.</div>
     ${xs.map(c => `<div class="copiarow"><span><b>${esc(sinMerpago(c.comercio || 'Compra'))}</b> <span class="muted">· ${fechaCorta(c.fecha)} · ${esc(partesDet(c).map(q => nombre(q.de)).join(' y '))} · ${$(c.bruto)}</span></span><span class="sp" style="flex:1"></span>
-      <select aria-label="Cuotas de ${esc(c.comercio || 'la compra')}" onchange="if(this.value)ajustarPago('${c.id}',{cuotas:+this.value})"><option value="">¿Cuántas cuotas?</option><option value="1">1 pago</option>${Array.from({ length: 23 }, (_, i) => i + 2).map(n => `<option value="${n}">${n} de ${$(c.bruto / n)}</option>`).join('')}</select></div>`).join('')}</div>`;
+      <select aria-label="Cuotas de ${esc(c.comercio || 'la compra')}" onchange="if(this.value)ajustarPago('${c.id}',{cuotas:+this.value,validado:true})"><option value="">¿Cuántas cuotas?</option><option value="1">1 pago</option>${Array.from({ length: 23 }, (_, i) => i + 2).map(n => `<option value="${n}">${n} de ${$(c.bruto / n)}</option>`).join('')}</select></div>`).join('')}</div>`;
 }
 
 // Main screen: every detected payment still without a category (or waiting for an answer), to sort out right there.
-function recientesInicio(clas) {
-  const xs = clas.filter(c => ['pendiente','cuenta','transferencia'].includes(c.sit))
+function faltaValidarCredito(c) {
+  return c.sit === 'pendiente' && c.medio === 'credito' && !c.cuotasMano &&
+    !state.ajustesPagos?.[c.id]?.validado && !esCombustible(c);
+}
+function validarCreditosInicio(clas) {
+  const xs = clas.filter(faltaValidarCredito)
     .sort((a,b) => b.fecha.localeCompare(a.fecha) || (Date.parse(b.ts)||0) - (Date.parse(a.ts)||0));
   if (!xs.length) return '';
   const limite = ui.limiteRecientes || 4;
@@ -1521,15 +1532,15 @@ function recientesInicio(clas) {
     const importe = c.moneda === 'USD' ? monedaProx(0,c.monto) : $(c.monto);
     return `<button type="button" class="reng recienteInicio" onclick="abrirPago('${esc(c.id)}')">
       <span class="rtxt"><span class="fechaCompra">${esc(quien)}</span><span class="rnom">${esc(sinMerpago(c.comercio || 'Pago'))}</span>
-      <span class="mmeta">${esc(detalle)}</span></span><span class="importeReciente"><b>${importe}</b><span class="mmeta">Editar</span></span></button>`;
+      <span class="mmeta">${esc(detalle)}</span></span><span class="importeReciente"><b>${importe}</b><span class="mmeta">Revisar</span></span></button>`;
   }).join('');
-  return `<div class="card"><h2>Últimos consumos <span class="sub">Tuyos y de las adicionales · importes completos</span></h2>${filas}
+  return `<div class="card"><h2>Crédito por validar · ${xs.length} <span class="sub">Revisá el titular y las cuotas. Al confirmar, el consumo queda en su tarjeta.</span></h2>${filas}
     ${xs.length>limite ? `<button class="small ghost" onclick="ui.limiteRecientes=${limite+10};render()">Ver más</button>` : ''}
     ${limite>4 ? '<button class="small ghost" onclick="ui.limiteRecientes=4;render()">Ver menos</button>' : ''}</div>`;
 }
 function bandejaPagos() {
   if (!buzon.pagos.length) return '';
-  const xs = clasificarPagos().filter(c => c.sit === 'revisar' || (['pendiente', 'cuenta', 'transferencia'].includes(c.sit) && !c.cat && !c.peaje && fracDet(c, state.principal) > 0))
+  const xs = clasificarPagos().filter(c => c.sit === 'revisar' || (['cuenta', 'transferencia'].includes(c.sit) && !c.cat && !c.peaje && fracDet(c, state.principal) > 0))
     .sort((a, b) => b.fecha.localeCompare(a.fecha));
   if (!xs.length) return '';
   const max = ui.bandejaTodo ? xs.length : 3;
@@ -1936,7 +1947,7 @@ function proyectarMes(k) {
 // What waits for an answer, wherever it is
 function pendientes() {
   const clas = clasMemo(), yo = state.principal, out = { clas, revisar: clas.filter(c => c.sit === 'revisar') };
-  out.sinCat = clas.filter(c => ['pendiente', 'cuenta', 'transferencia'].includes(c.sit) && !c.cat && !c.peaje && fracDet(c, yo) > 0);
+  out.sinCat = clas.filter(c => ['cuenta', 'transferencia'].includes(c.sit) && !c.cat && !c.peaje && fracDet(c, yo) > 0);
   out.cuotas = faltanCuotas(clas);
   const ult = mesesOrden().pop();
   out.mes = ult; out.movSin = ult ? state.meses[ult].gastos.filter(g => !g.cat && fracDe(g, yo) > 0) : [];
@@ -1985,8 +1996,8 @@ function renderInicio() {
   if (pen.copias.length) filas.push(pide('copy', sum(pen.copias.length, 'monto copiado sin confirmar', 'montos copiados sin confirmar'), 'Fijate si van en este mes', "ui.presuModo='comp';irA('presu')"));
   pen.deudas.slice().reverse().forEach(d => filas.push(pide('user', `${sum(d.n, 'persona te debe', 'personas te deben')} de ${mesPalabra(d.k)}`, '', `ui.mes='${d.k}';irA('resumen')`, $0(d.v))));
   const vs = vencimientos();
-  h += `<div class="dos ini"><div class="pila">${recientesInicio(pen.clas)}${alertaCuotas(pen.clas)}${bandejaPagos()}
-    <div class="card"><h2>Pendientes</h2>${filas.length ? `<div class="atencion">${filas.join('')}</div>` : `<p class="listo">${ic('check')}${pen.sinCat.length ? 'Fuera de lo de arriba, está todo al día' : 'Está todo al día'}</p>`}</div>
+  h += `<div class="dos ini"><div class="pila">${validarCreditosInicio(pen.clas)}${bandejaPagos()}
+    <div class="card"><h2>Pendientes</h2>${filas.length ? `<div class="atencion">${filas.join('')}</div>` : `<p class="listo">${ic('check')}${pen.sinCat.length || pen.clas.some(faltaValidarCredito) ? 'Sin otros pendientes' : 'Está todo al día'}</p>`}</div>
     <div class="card"><h2>Próximos vencimientos</h2>${vs.length ? vs.map(v => `<div class="reng toca" role="button" tabindex="0" onclick="${v.real ? `ui.mes='${v.k}';irA('resumen')` : `ui.proxMes='${v.k}';irA('prox')`}" onkeydown="if(event.key==='Enter')this.click()"><span class="rtxt"><span class="rnom"><span class="tag ${v.t.toLowerCase()}">${v.t}</span> ${enDias(v.fecha)}</span><span class="mmeta">${v.aprox ? 'cerca del' : 'el'} ${fechaCorta(v.fecha).slice(0, 5)} · ${v.real ? 'resumen completo' : 'todas las personas, estimado hasta ahora'}</span></span><b>${v.real ? '' : '≈ '}${$0(v.total)}${v.usd ? `<div class="mmeta">+ U$S ${fmt.format(v.usd)}</div>` : ''}</b></div>`).join('') : '<p class="muted" style="margin:0">Cuando subas un resumen aparecen las fechas.</p>'}</div></div>`;
   const cats = listaCats(gastoPorCategoria(k));
   h += `<div class="pila"><div class="card"><h2>En qué se fue <span class="sub">tus gastos de ${mesN}, con tarjeta y sin tarjeta</span></h2>${cats.length ? barras(cats, { max: 7, campo: 'iniCats' }) : `<p class="muted" style="margin:0">Todavía no hay gastos en ${mesN}.</p>`}</div>
