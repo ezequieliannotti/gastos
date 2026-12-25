@@ -34,6 +34,11 @@ summary:focus-visible { outline: 2px solid var(--nue); outline-offset: 2px; bord
 progress { width:100%; accent-color:var(--cuo); height:9px }
 .grande, .fila b, summary b { overflow-wrap:anywhere; white-space:normal; }
 .fila b, summary b { text-align:right; max-width:58%; }
+.finCuotas { padding:10px 12px; border-left:3px solid var(--cuo); margin:14px 0; }
+.finCuotas summary { font-size:14px; gap:7px; }
+.finCuotas summary b { font-size:15px; }
+.finCuotas p { margin:3px 0; }
+.finCuotas .fila { font-size:13px; }
 </style></head><body><main id="m"><p class="muted">Cargando…</p></main>
 <script>
 // Read only. The link carries, after the #, where the data is and the secret key: that part never reaches the site.
@@ -62,6 +67,31 @@ function partes(d) {
   const xs = Object.entries(t).filter(x => x[1] > 0.005); if (xs.length < 2) return [];
   const con = (e, n) => { e.style.setProperty('--c', 'var(' + (COLOR.find(c => c[0].test(n)) || [0, '--nue'])[1] + ')'); return e; };
   return [el('div', 'barra', ...xs.map(([n, v]) => { const i = con(el('i', ''), n); i.style.flex = v + ' 1 0'; return i; })), ...xs.map(([n, v]) => el('div', 'ley', el('span', '', con(el('i', ''), n), n), el('b', '', plata(v))))];
+}
+function ultimasCuotas(d) {
+  const filas = [];
+  let pesos = 0, dolares = 0;
+  for (const t of d.tarjetas) for (const g of t.grupos) for (const x of g.xs) {
+    const c = /^cuota\s+(\d+)\s*\/\s*(\d+)$/i.exec((x.c || '').trim());
+    if (!c || +c[2] < 2 || +c[1] !== +c[2] || !(x.m > 0 || x.usd > 0)) continue;
+    filas.push({ tarjeta:t.t, x });
+    pesos += Math.round((x.m || 0)*100);
+    dolares += Math.round((x.usd || 0)*100);
+  }
+  return { filas, total:pesos/100, usd:dolares/100 };
+}
+function finCuotas(d) {
+  const fin = ultimasCuotas(d);
+  if (!fin.filas.length) return [];
+  const nombres = 'enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'.split(' ');
+  const i = nombres.indexOf(d.mes.toLowerCase().split(' ')[0]);
+  const mes = i < 0 ? 'este mes' : 'en ' + nombres[i];
+  const prox = i < 0 ? 'el mes que viene' : 'en ' + nombres[(i+1)%12];
+  const caja = el('details', 'card finCuotas', el('summary', '', el('span', '', 'Terminás de pagar ' + mes), el('b', '', importe(fin))),
+    el('p','muted', (fin.filas.length === 1 ? 'Esta cuota ya no se cobra ' : 'Estas cuotas ya no se cobran ') + prox + '.'));
+  for (const {tarjeta,x} of fin.filas) caja.append(el('div','fila',
+    el('div','',x.d, el('div','muted',tarjeta + ' · ' + x.c)), el('b','',importe(x))));
+  return [caja];
 }
 function pintar(datos, indice = 0) {
   const meses = [datos, ...(datos.otros || [])], d = meses[indice];
@@ -99,7 +129,7 @@ function pintar(datos, indice = 0) {
     m.append(el('div', '', d.mes + (est ? ' · Estimado' : ' · Resumen')), el('div', 'grande', importe(d)));
     if (est) m.append(el('p', 'est', 'Puede cambiar con el resumen. No se suma al saldo a pagar.'));
   }
-  m.append(...partes(d), fechas(d.fechas || []));
+  m.append(...partes(d), ...finCuotas(d), fechas(d.fechas || []));
   for (const t of d.tarjetas) {
     const c = el('details', 'card', el('summary', '', el('span', t.t === 'Visa' ? 'visa' : 'mastercard', t.t), el('b', '', importe(t)))); c.open = true;
     if (real) {
