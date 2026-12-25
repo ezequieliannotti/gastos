@@ -358,6 +358,23 @@ body.dragging::after { content: "Soltá los PDF acá"; position: fixed; inset: 1
 button.recienteInicio { width:100%; text-align:left; background:transparent; border:0; border-bottom:1px solid var(--border); border-radius:0; padding:10px 0; color:var(--text); font:inherit; white-space:normal; }
 .recienteInicio .importeReciente {display:grid; gap:3px; text-align:right; font-variant-numeric:tabular-nums}
 .recienteInicio .importeReciente .mmeta {color:var(--accent-strong)}
+table.presu .concepto button { max-width:100%; min-width:0; white-space:normal; overflow-wrap:anywhere; text-align:left; }
+@media (max-width: 700px) {
+  .presuwrap table.presu, .presuwrap table.presu tbody { display:block; }
+  .presuwrap table.presu thead { display:block; position:sticky; top:0; z-index:5; background:var(--surface-2); }
+  .presuwrap table.presu tr { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); border-bottom:1px solid var(--border); }
+  .presuwrap table.presu thead th.concepto { display:none; }
+  .presuwrap table.presu tbody td.concepto { grid-column:1/-1; position:static; width:auto; max-width:none; padding:9px 10px 1px; white-space:normal; overflow-wrap:anywhere; border:0; font-weight:550; font-size:14px; }
+  .presuwrap table.presu td.concepto > span { padding:0 !important; }
+  .presuwrap table.presu tr.sec td.concepto button { display:block; width:100%; padding:3px 0; font-size:15px; }
+  .presuwrap table.presu tr.sec td { background:var(--surface-2); }
+  .presuwrap table.presu tr .n { position:static; min-width:0; padding:5px 3px; font-size:clamp(12px,3.55vw,14px); text-align:center; border:0; overflow:visible; white-space:normal; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+  .presuwrap table.presu tr .n + .n { border-left:1px solid var(--border); }
+  .presuwrap table.presu tr .n .cellbtn { display:block; min-width:0; width:100%; padding:4px 0; font:inherit; white-space:normal; overflow-wrap:anywhere; text-align:center; }
+  .presuwrap table.presu tr:is(.sec,.queda,.sub) td.n { padding:6px 2px 10px; font-size:clamp(12px,3.55vw,14px); text-align:center; }
+  .presuwrap table.presu tr td.n.cur { background:var(--accent-soft); }
+  .presuwrap table.presu thead th.n { padding:9px 3px; font-weight:650; }
+}
 </style>
 </head>
 <body>
