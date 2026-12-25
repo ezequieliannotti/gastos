@@ -153,14 +153,27 @@ function pintar(datos, indice = 0) {
   m.append(el('p', 'muted', (d.tarjetas.length ? '' : 'Todavía no hay gastos para este mes. ') + 'Actualizado el ' + act.toLocaleString('es-AR', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) + '.'));
 }
 function aviso(t) { document.getElementById('m').replaceChildren(el('h1', '', 'Mis gastos'), el('div', 'card', t)); }
-async function cargar() {
+let lectura = 0, ultimaVista = '';
+async function cargar(refrescar = false) {
+  const turno = ++lectura;
   if (location.hash === '#personal' && window.parent !== window) return;
   const h = /^#([\w-]{20,200})\.([0-9a-f]{40})$/.exec(location.hash);
   if (!h) return aviso('El link está incompleto. Pedí que te lo manden de nuevo.');
   try {
     const r = await (await fetch('https://script.google.com/macros/s/' + h[1] + '/exec?k=' + h[2], { credentials: 'omit', cache: 'no-store' })).json();
-    if (r.ok) pintar(r.datos, r.datos.inicial || 0); else aviso('Este link ya no funciona. Pedí uno nuevo a quien te lo mandó.');
-  } catch (e) { aviso('No pude cargar los datos. Revisá tu conexión y volvé a abrir el link.'); }
+    if (turno !== lectura) return;
+    if (r.ok) {
+      const firma = JSON.stringify(r.datos);
+      if (refrescar && firma === ultimaVista) return;
+      const mes = refrescar && document.querySelector('[aria-pressed="true"]')?.firstChild?.textContent;
+      const indice = [r.datos,...(r.datos.otros || [])].findIndex(x=>x.mes===mes);
+      pintar(r.datos, indice<0 ? r.datos.inicial || 0 : indice);
+      ultimaVista = firma;
+    } else { ultimaVista = ''; aviso('Este link ya no funciona. Pedí uno nuevo a quien te lo mandó.'); }
+  } catch (e) { if (turno !== lectura || (refrescar && ultimaVista)) return; aviso('No pude cargar los datos. Revisá tu conexión y volvé a abrir el link.'); }
 }
-addEventListener('hashchange', cargar); cargar();
+addEventListener('hashchange', () => { ultimaVista=''; aviso('Cargando…'); cargar(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) cargar(true); });
+setInterval(() => { if (!document.hidden) cargar(true); }, 60000);
+cargar();
 </script></body></html>
