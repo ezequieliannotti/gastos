@@ -34,7 +34,11 @@ summary:focus-visible { outline: 2px solid var(--nue); outline-offset: 2px; bord
 progress { width:100%; accent-color:var(--cuo); height:9px }
 .grande, .fila b, summary b { overflow-wrap:anywhere; white-space:normal; }
 .fila b, summary b { text-align:right; max-width:58%; }
-.finCuotas { padding:10px 12px; border-left:3px solid var(--cuo); margin:14px 0; }
+.finCuotas { --menta:#91efbf; --border:#275441; --muted:#b1cebf; background:#10251e; padding:10px 12px; border:1px solid var(--border); border-left:3px solid #72dba5; margin:14px 0; }
+.finCuotas summary, .finCuotas summary::before { color:var(--menta); }
+@media (prefers-color-scheme: light) {
+  .finCuotas { --menta:#11613f; --border:#bce7d1; --muted:#426753; background:#ecfbf2; border-left-color:#52bb88; }
+}
 .finCuotas summary { font-size:14px; gap:7px; }
 .finCuotas summary b { font-size:15px; }
 .finCuotas p { margin:3px 0; }
