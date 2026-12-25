@@ -1067,7 +1067,7 @@ function guardarBuzon() { try { localStorage.setItem(BUZON_KEY, JSON.stringify(b
 function vaciarBuzon() { buzon = { id: null, pagos: [], actualizado: '', errores: [] }; try { localStorage.removeItem(BUZON_KEY); } catch (e) {} }
 let buzonLeyendo = false, buzonUltimo = 0;
 async function leerBuzon(forzar) {
-  if (drive.estado !== 'ok' || buzonLeyendo || (!forzar && Date.now() - buzonUltimo < 50000)) return;
+  if (drive.estado !== 'ok' || buzonLeyendo || (!forzar && Date.now() - buzonUltimo < 24000)) return;
   buzonLeyendo = true; buzonUltimo = Date.now();
   try {
     const q = encodeURIComponent(`name='${BUZON_NOMBRE}' and trashed=false`);
@@ -1078,6 +1078,7 @@ async function leerBuzon(forzar) {
       const antes = new Set(buzon.pagos.map(p => p.id));
       buzon = incluirDebitosMP({ id: f.id, mod: f.modifiedTime, autorizaciones: Array.isArray(d.autorizaciones) ? d.autorizaciones : [], pagos: Array.isArray(d.pagos) ? d.pagos : [], actualizado: d.actualizado || '', errores: Array.isArray(d.errores) ? d.errores : [] }, buzon);
       guardarBuzon();
+      programarLinks();
       const n = buzon.pagos.filter(p => !antes.has(p.id)).length;
       if (n && antes.size) toast(`✓ ${n} pago${n === 1 ? ' nuevo detectado' : 's nuevos detectados'}`);
       repintarPagos();
@@ -1444,7 +1445,7 @@ function renderProx() {
   h += `<div class="split2"><div><div class="card"><h2>Por tarjeta <span class="sub">${pid === yo ? 'tu parte' : pid ? 'la parte de ' + esc(nombre(pid)) : 'todas las personas'}</span></h2>${cierres}</div>${lista}${otros ? plegable('masProx', 'Avisos que no se cuentan acá', otros) : ''}</div>
     <div class="rail">${cardLinks(porP, k)}${cardCompromisos(pid || yo)}</div></div>`;
   if (!buzon.actualizado) h += `<p class="muted chico">Para que las compras nuevas se sumen solas, conectá la detección en <button class="txt" onclick="irA('hoy')">Gastos directos</button>.</p>`;
-  return h;
+  return h + ultimoCredito(clas,pid,k);
 }
 // The links with everybody's next month, always at hand: who has one, send it or make it
 function cardLinks(porP, k) {
@@ -1519,12 +1520,7 @@ function faltaValidarCredito(c) {
   return c.sit === 'pendiente' && c.medio === 'credito' && !c.cuotasMano &&
     !state.ajustesPagos?.[c.id]?.validado && !esCombustible(c);
 }
-function validarCreditosInicio(clas) {
-  const xs = clas.filter(faltaValidarCredito)
-    .sort((a,b) => b.fecha.localeCompare(a.fecha) || (Date.parse(b.ts)||0) - (Date.parse(a.ts)||0));
-  if (!xs.length) return '';
-  const limite = ui.limiteRecientes || 4;
-  const filas = xs.slice(0, limite).map(c => {
+function filaCreditoRapida(c, accion) {
     const quien = partesDet(c).map(p => nombre(p.de)).join(' y ');
     const medio = c.tarjeta || (c.sit === 'transferencia' ? 'Transferencia' : 'QR o débito');
     const cuotas = c.sit === 'pendiente' ? (c.cuotas > 1 ? c.cuotas + ' cuotas' : '1 pago') : '';
@@ -1532,8 +1528,19 @@ function validarCreditosInicio(clas) {
     const importe = c.moneda === 'USD' ? monedaProx(0,c.monto) : $(c.monto);
     return `<button type="button" class="reng recienteInicio" onclick="abrirPago('${esc(c.id)}')">
       <span class="rtxt"><span class="fechaCompra">${esc(quien)}</span><span class="rnom">${esc(sinMerpago(c.comercio || 'Pago'))}</span>
-      <span class="mmeta">${esc(detalle)}</span></span><span class="importeReciente"><b>${importe}</b><span class="mmeta">Revisar</span></span></button>`;
-  }).join('');
+      <span class="mmeta">${esc(detalle)}</span></span><span class="importeReciente"><b>${importe}</b><span class="mmeta">${accion}</span></span></button>`;
+}
+function ultimoCredito(clas, pid, k) {
+  const c = clas.filter(x => x.sit === 'pendiente' && x.medio === 'credito' && x.mes === k && (!pid || fracDet(x,pid)>0))
+    .sort((a,b) => b.fecha.localeCompare(a.fecha) || (Date.parse(b.ts)||0) - (Date.parse(a.ts)||0))[0];
+  return c ? `<div class="card"><h2>Último consumo de crédito <span class="sub">${mesNombre(k)} · importe completo</span></h2>${filaCreditoRapida(c,'Editar')}</div>` : '';
+}
+function validarCreditosInicio(clas) {
+  const xs = clas.filter(faltaValidarCredito)
+    .sort((a,b) => b.fecha.localeCompare(a.fecha) || (Date.parse(b.ts)||0) - (Date.parse(a.ts)||0));
+  if (!xs.length) return '';
+  const limite = ui.limiteRecientes || 4;
+  const filas = xs.slice(0, limite).map(c => filaCreditoRapida(c, 'Revisar')).join('');
   return `<div class="card"><h2>Crédito por validar · ${xs.length} <span class="sub">Revisá el titular y las cuotas. Al confirmar, el consumo queda en su tarjeta.</span></h2>${filas}
     ${xs.length>limite ? `<button class="small ghost" onclick="ui.limiteRecientes=${limite+10};render()">Ver más</button>` : ''}
     ${limite>4 ? '<button class="small ghost" onclick="ui.limiteRecientes=4;render()">Ver menos</button>' : ''}</div>`;
@@ -1640,7 +1647,7 @@ function vistaDe(pid) {
 function programarLinks() {
   const l = state.links;
   if (!l || !l.id || (!l.sucio && !Object.keys(l.de || {}).length)) return;
-  clearTimeout(linksTimer); linksTimer = setTimeout(() => publicarLinks().catch(() => {}), 4000);
+  clearTimeout(linksTimer); linksTimer = setTimeout(() => publicarLinks().catch(() => {}), 1000);
 }
 async function mandarLinks(id, clave, links) {
   let r;
@@ -5484,6 +5491,7 @@ mqCelu.addEventListener('change', () => render());
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sincronizarDrive(); });
 // Changes made on another device show up here too: check Drive when the window gets focus and every minute while it's visible.
 addEventListener('focus', () => sincronizarDrive());
+setInterval(() => { if (!document.hidden && !driveOcupado) leerBuzon(); }, 30000);
 setInterval(() => { if (!document.hidden && !document.querySelector('.modal-bg')) sincronizarDrive(); }, 60000);
 </script>
 </body>
