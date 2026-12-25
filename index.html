@@ -1596,6 +1596,13 @@ const claveAzar = () => [...crypto.getRandomValues(new Uint8Array(20))].map(b =>
 const linksCfg = () => state.links = { de: {}, ...(state.links || {}) };
 const linkDe = pid => { const l = state.links || {}; return l.id && l.base && l.de && l.de[pid] ? `${l.base}#${l.id}.${l.de[pid]}` : ''; };
 function vistaDe(pid) {
+  const vista = periodosDelLink(pid);
+  vista.compromisos = mesesComprometidos(pid).map(m => ({
+    mes: mesNombre(m.k), firme: Math.round(m.firme*100)/100, est: Math.round(m.est*100)/100
+  }));
+  return vista;
+}
+function periodosDelLink(pid) {
   const ultimo = mesesOrden().filter(k => Object.keys(state.meses[k].resumenes).length).pop();
   const proximo = ultimo ? sumarMes(ultimo, 1) : mesBaseProx();
   function periodo(k, resumen) {
@@ -2194,13 +2201,17 @@ function cardCatMes(mk) {
 }
 function tocarCatMes(c) { ui.filtroCat = ui.filtroCat === c ? '' : c; render(); const m = document.getElementById('movCard'); if (m && ui.filtroCat && esCelu()) m.scrollIntoView({ block: 'start' }); }
 // Months ahead: installments and purchases already made, against the monthly charges that will probably repeat
-function cardCompromisos(pid) {
+function mesesComprometidos(pid) {
   const clas = clasMemo(), base = mesBaseProx(), ms = [];
   for (let i = 0; i < 24; i++) {
     const k = sumarMes(base, i), ts = proyeccion(k, pid, clas).tarjetas.filter(t => !t.real), s = (g) => ts.reduce((a, t) => a + t[g].reduce((x, y) => x + (y.fuera ? 0 : y.monto), 0), 0);
     ms.push({ k, firme: s('cuotas') + s('nuevos'), est: s('repetidos') });
   }
   while (ms.length && ms[ms.length - 1].firme < 0.5) ms.pop();   // further ahead there would only be the monthly charges, for ever
+  return ms;
+}
+function cardCompromisos(pid) {
+  const ms = mesesComprometidos(pid);
   if (!ms.length) return '';
   const firme = ms.reduce((a, m) => a + m.firme, 0), sig = mesActual();
   return `<div class="card"><h2>Lo ya comprometido <span class="sub">${$0(firme)} en cuotas y compras de ${pid === state.principal ? 'tu parte' : esc(nombre(pid))}, hasta ${mesNombre(ms[ms.length - 1].k).toLowerCase()}</span></h2>
