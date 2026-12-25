@@ -1409,6 +1409,7 @@ function renderProx() {
 
   const quien = !pid ? 'Todos van a pagar' : pid === yo ? 'Vas a pagar' : esc(nombre(pid)) + ' va a pagar';
   let h = lider(`${quien} de tarjetas en ${mesN}`, (estimado && total ? '≈ ' : '') + mostrarMonedas(suyos.flatMap(s => s.pr.tarjetas)), estimado ? '<span class="tag est">estimado</span> Todavía no incluye impuestos ni lo que se compre hasta el cierre.' : 'Según los resúmenes ya cargados.');
+  h += '<div class="toolbar" style="margin-bottom:12px"><a class="small" href="?mi-vista" onclick="event.preventDefault();abrirMiVista()">Ver mis 3 meses</a></div>';
   h += tiraTotales(porP.map(x => ({ p: x.p, total: x.pr.totTarj, monedas: mostrarMonedas(x.pr.tarjetas) })), 'proxPers', k) + alertaCuotas(clas);
   if (revisar.length) h += `<div class="card"><h2>Para revisar <span class="sub">${revisar.length} pago${revisar.length === 1 ? '' : 's'} que todavía no ${revisar.length === 1 ? 'se cuenta' : 'se cuentan'}</span></h2>${revisar.map(filaPago).join('')}</div>`;
 
@@ -1437,9 +1438,10 @@ function renderProx() {
 }
 // The links with everybody's next month, always at hand: who has one, send it or make it
 function cardLinks(porP, k) {
-  const xs = porP.filter(x => x.p.id !== state.principal); if (!xs.length) return '';
-  const con = xs.filter(x => linkDe(x.p.id)).length, l = state.links || {}, est = linksError ? `<span class="bad">No se pudieron actualizar: ${esc(linksError)}</span>` : l.sucio ? '<span class="bad">Hay cambios sin enviar</span>' : linksHora ? `actualizados a las ${linksHora.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}` : 'se actualizan solos cuando abrís esta página';
+  const xs = porP.filter(x => x.p.id !== state.principal);
+  const con = porP.filter(x => linkDe(x.p.id)).length, l = state.links || {}, est = linksError ? `<span class="bad">No se pudieron actualizar: ${esc(linksError)}</span>` : l.sucio ? '<span class="bad">Hay cambios sin enviar</span>' : linksHora ? `actualizados a las ${linksHora.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}` : 'se actualizan solos cuando abrís esta página';
   return `<div class="card" id="linksCard"><div class="cab"><h2>Compartir por link <span class="sub">${con ? est : 'cada persona ve su saldo, pagos y próximos gastos, sin tus notas'}</span></h2>${con ? '<button class="small ghost" id="linksBtn" onclick="actualizarLinks()">Actualizar</button>' : ''}</div>
+    <div class="toolbar" style="margin-bottom:12px"><b>Mi vista personal</b><span class="sp"></span>${botonLink(state.principal, linkDe(state.principal) ? 'Mi link' : 'Crear mi link')}</div>
     ${xs.map(({ p }) => { const si = linkDe(p.id); return `<div class="prow"><span class="rtxt"><span>${esc(p.nombre)}</span><span class="mmeta">${si ? '<span class="ok">● Link activo</span>' : 'Sin link'}</span></span><span class="acc">${si ? `<button class="ghost" title="Ver, copiar o anular el link" aria-label="Opciones del link de ${esc(p.nombre)}" onclick="abrirLink('${p.id}',event)">${ic('more')}</button><button class="small ghost" onclick="copiarLink('${p.id}')">${ic('copy')}Copiar link</button><button class="small" onclick="mandarLink('${p.id}')">Mandar</button>` : `<button class="ghost" title="Copiar el detalle como texto" aria-label="Copiar detalle de ${esc(p.nombre)}" onclick="copiarProx('${k}','${p.id}',event)">${ic('copy')}</button><button class="small" onclick="abrirLink('${p.id}',event)">${ic('link')}Crear</button>`}</span></div>`; }).join('')}</div>`;
 }
 // Gastos directos: what already left the account (QR, debit, transfers), outside any card statement.
@@ -1567,6 +1569,18 @@ function vistaDe(pid) {
         xs.map(p => ({ t, monto: p.monto, fecha: p.fecha || '' })));
     }
     return vista;
+  }
+  if (pid === state.principal) {
+    // Include the latest statement and three estimates, even without new alerts.
+    const base = ultimo && mesBaseProx() <= ultimo ? ultimo : proximo;
+    const meses = [0,1,2].map(i => periodo(sumarMes(base,i), false));
+    if (ultimo && ultimo < base) {
+      const resumen = periodo(ultimo, false);
+      resumen.cerrado = true;
+      meses.unshift(resumen);
+    }
+    const [principal, ...otros] = meses;
+    return { nombre:nombre(pid), personal:true, inicial:meses.length-3, ...principal, otros };
   }
   const periodos = [];
   if (ultimo) {
@@ -3798,6 +3812,35 @@ async function alPortapapeles(t) {
 }
 
 // ===== RENDER =====
+function abrirMiVista() {
+  if (!hayDatos() && !buzon.pagos.length) {
+    toast('Abrí este acceso donde usás la app o sincronizá Drive primero.');
+    return;
+  }
+  const panel = document.createElement('dialog');
+  panel.style.cssText = 'width:min(100%,680px);height:100dvh;max-width:100%;max-height:100%;padding:0;border:0;background:var(--bg);color:var(--text);margin:auto';
+  panel.innerHTML = '<div class="toolbar" style="padding:10px 16px"><button class="small">Volver a Tarjetas</button><span class="sp"></span>'+botonLink(state.principal,linkDe(state.principal)?'Mi link':'Crear mi link')+'</div><iframe title="Mis tarjetas" style="display:block;border:0;width:100%;height:calc(100% - 70px)"></iframe>';
+  const frame = panel.querySelector('iframe');
+  panel.querySelector('button').onclick = () => panel.close();
+  panel.querySelectorAll('button')[1].onclick = e => { panel.close(); abrirLink(state.principal,e); };
+  panel.onclose = () => { panel.remove(); history.replaceState(null,'',location.pathname); };
+  frame.id = 'miVistaPersonal';
+  frame.onload = () => {
+    if (typeof frame.contentWindow.pintar !== 'function') return;
+    frame.actualizar = () => {
+      const data = vistaDe(state.principal), json = JSON.stringify(data);
+      if (json === frame.anterior) return;
+      const mes = frame.contentDocument.querySelector('[aria-pressed="true"]')?.firstChild?.textContent;
+      const idx = [data,...data.otros].findIndex(x=>x.mes===mes);
+      frame.contentWindow.pintar({...data, actualizado:state.actualizado || new Date().toISOString()},idx<0 ? data.inicial : idx);
+      frame.anterior = json;
+    };
+    frame.actualizar();
+  };
+  frame.src='ver.html?v=personal3#personal';
+  document.body.appendChild(panel);
+  panel.showModal();
+}
 function render() {
   asegurarPagos();
   asegurarCategorias();
@@ -3822,6 +3865,7 @@ function render() {
   if (dibujar) dibujar();
   main.querySelectorAll('.personas .pers.on').forEach(b => { const c = b.closest('.personas'); c.scrollLeft = b.parentElement.offsetLeft - (c.clientWidth - b.offsetWidth) / 2; });   // on the phone the one picked stays in sight
   programarLinks();
+  document.getElementById('miVistaPersonal')?.actualizar?.();
   if (foco) { const el = main.querySelector(`[data-focus="${foco}"]`); if (el) { el.focus(); if (el.select) el.select(); } }
 }
 function bannerArchivo() {
@@ -5391,11 +5435,14 @@ document.addEventListener('drop', async e => {
 });
 initShell();
 if (typeof Chart !== 'undefined') Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+const verMisMeses = new URLSearchParams(location.search).has('mi-vista');
+if (verMisMeses) ui.tab='prox';
 initDrive();
 render();
 renderArchivo();
 initArchivo();
 bienvenida();
+if (verMisMeses) abrirMiVista();
 mqCelu.addEventListener('change', () => render());
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sincronizarDrive(); });
 // Changes made on another device show up here too: check Drive when the window gets focus and every minute while it's visible.
