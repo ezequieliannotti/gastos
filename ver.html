@@ -103,7 +103,7 @@ function pintar(datos, indice = 0) {
     const nav = el('nav', 'meses');
     nav.setAttribute('aria-label', 'Mes de pago');
     meses.forEach((x, i) => {
-      const b = el('button', '', x.mes, el('small', '', !x.pagos ? 'Estimado' : x.saldo >= .005 ? 'Por pagar' : x.parcial ? 'Parcial' : 'Resumen'));
+      const b = el('button', '', x.mes, el('small', '', x.cerrado ? 'Resumen' : !x.pagos ? 'Estimado' : x.saldo >= .005 ? 'Por pagar' : x.parcial ? 'Parcial' : 'Resumen'));
       b.setAttribute('aria-pressed', String(i === indice));
       b.onclick = () => { pintar(datos, i); m.querySelector('[aria-pressed=true]').focus(); };
       nav.append(b);
@@ -125,9 +125,9 @@ function pintar(datos, indice = 0) {
     if (d.pagos.length) caja.append(el('h2', '', 'Pagos registrados'), ...d.pagos.map(p => fila([fecha(p.fecha), p.t].filter(Boolean).join(' · '), p.monto)));
     m.append(caja);
   } else {
-    const est = nuevo || d.tarjetas.some(t => !t.real);
+    const est = !d.cerrado && nuevo || d.tarjetas.some(t => !t.real);
     m.append(el('div', '', d.mes + (est ? ' · Estimado' : ' · Resumen')), el('div', 'grande', importe(d)));
-    if (est) m.append(el('p', 'est', 'Puede cambiar con el resumen. No se suma al saldo a pagar.'));
+    if (est) m.append(el('p', 'est', datos.personal ? 'Tu parte de las tarjetas. Puede cambiar con el resumen.' : 'Puede cambiar con el resumen. No se suma al saldo a pagar.'));
   }
   m.append(...partes(d), ...finCuotas(d), fechas(d.fechas || []));
   for (const t of d.tarjetas) {
@@ -150,11 +150,12 @@ function pintar(datos, indice = 0) {
 }
 function aviso(t) { document.getElementById('m').replaceChildren(el('h1', '', 'Mis gastos'), el('div', 'card', t)); }
 async function cargar() {
+  if (location.hash === '#personal' && window.parent !== window) return;
   const h = /^#([\w-]{20,200})\.([0-9a-f]{40})$/.exec(location.hash);
   if (!h) return aviso('El link está incompleto. Pedí que te lo manden de nuevo.');
   try {
     const r = await (await fetch('https://script.google.com/macros/s/' + h[1] + '/exec?k=' + h[2], { credentials: 'omit', cache: 'no-store' })).json();
-    if (r.ok) pintar(r.datos); else aviso('Este link ya no funciona. Pedí uno nuevo a quien te lo mandó.');
+    if (r.ok) pintar(r.datos, r.datos.inicial || 0); else aviso('Este link ya no funciona. Pedí uno nuevo a quien te lo mandó.');
   } catch (e) { aviso('No pude cargar los datos. Revisá tu conexión y volvé a abrir el link.'); }
 }
 addEventListener('hashchange', cargar); cargar();
