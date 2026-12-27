@@ -716,16 +716,89 @@ function personaDeAviso(nombre) {
   const id = ids.size === 1 ? [...ids][0] : '';
   return persona(id) ? id : '';
 }
+// El PDF queda en el dispositivo. Solo se guardan las salidas seleccionadas.
+function pagosDisponibles() {
+  if (!state.pagosPDF?.length) return buzon.pagos;
+  const ids = new Set(buzon.pagos.map(p => p.id));
+  return buzon.pagos.concat(state.pagosPDF.filter(p => !ids.has(p.id)));
+}
+function salidasMP(lineas) {
+  const texto = lineas.map(l => l.text).join('\n');
+  if (!/mercado\s*pago/i.test(texto) || !/saldo/i.test(texto)) return [];
+  const filas = new Map();
+  const bloques = texto.split(/(?=^\d{2}[/-]\d{2}[/-]\d{4}\b)/m);
+  for (const bloque of bloques) {
+    const fila = bloque.replace(/\s+/g,' ').trim();
+    const m = fila.match(/^(\d\d)[/-](\d\d)[/-](20\d\d)\s+(.{1,200}?)\s+(\d{6,24})\s+(?:\$\s*[-−]|[-−]\s*\$)\s*([\d.]+,\d\d)\s+(?:[-−]\s*)?\$/);
+    if (!m || !/^\d+(?:\.\d{3})*,\d{2}$/.test(m[6])) continue;
+    const fecha = m[3]+'-'+m[2]+'-'+m[1], id = 'mp-'+m[5], monto = Number(m[6].replace(/\./g,'').replace(',','.'));
+    if (!monto || !Number.isFinite(Date.parse(fecha)) || new Date(fecha).toISOString().slice(0,10)!==fecha) continue;
+    filas.set(id,{id,fecha,monto,bruto:monto,comercio:m[4],fuente:'mp',medio:'cuenta',moneda:'ARS',cuotas:1,estado:'aprobado',tipo:/transferencia/i.test(m[4])?'transferencia':'compra'});
+  }
+  return [...filas.values()];
+}
+function botonResumenMP() {
+  return '<button class="guiaAccion" onclick="elegirResumenMP()">Subir PDF de Mercado Pago</button>';
+}
+function elegirResumenMP() {
+  const input = document.createElement('input');
+  input.type='file'; input.accept='application/pdf,.pdf';
+  input.onchange=()=>{ if(input.files[0]) revisarResumenMP(input.files[0]); };
+  input.click();
+}
+async function revisarResumenMP(file) {
+  const cuenta=state, bg=document.createElement('div');
+  bg.className='modal-bg';
+  bg.innerHTML='<div class="modal" role="dialog" aria-label="Resumen de Mercado Pago"><h3>Mercado Pago</h3><div class="lectura">Leyendo el PDF…</div><button class="guiaAccion">Cancelar</button></div>';
+  const caja=bg.querySelector('.lectura');
+  bg.querySelector('button').onclick=()=>bg.remove();
+  document.body.appendChild(bg);
+  let pdf;
+  try {
+    pdf=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise;
+    const pagos=salidasMP(await extractLines(pdf));
+    if (!pagos.length) { caja.textContent='No reconocí salidas en este archivo. Elegí el resumen de cuenta en pesos con fecha, descripción, número de operación, importe y saldo. Los comprobantes individuales y las fotos no sirven. No se guardó nada.'; return; }
+    const previos=pagosDisponibles(), ids=new Set(previos.map(p=>p.id));
+    const nuevos=pagos.filter(p=>!ids.has(p.id));
+    if (!nuevos.length) { caja.textContent='Las salidas reconocidas ya están registradas.'; return; }
+    caja.innerHTML='<p>Marcá solo los gastos que quieras sumar a Directos. Revisá las transferencias entre cuentas propias y los pagos de tarjetas para evitar contar gastos dos veces.</p><p class="muted">Salidas reconocidas en pesos: '+pagos.length+' · Ya registradas: '+(pagos.length-nuevos.length)+'. Puede haber filas que no se hayan reconocido.</p>';
+    const checks=nuevos.map(p=>{
+      const label=document.createElement('label');
+      label.style.cssText='display:flex;align-items:center;gap:10px;padding:14px 0;border-top:1px solid var(--border-strong);overflow-wrap:anywhere';
+      const posible=previos.some(q=>q.fecha===p.fecha && q.monto===p.monto);
+      label.innerHTML='<input type="checkbox"><span style="flex:1">'+esc(p.comercio)+'<br><small>'+esc(fechaCorta(p.fecha))+(posible?' · Posible duplicado':'')+'</small></span><b>'+$(p.monto)+'</b>';
+      caja.append(label);return label.querySelector('input');
+    });
+    const guardar=document.createElement('button');
+    guardar.className='primary guiaAccion';caja.append(guardar);
+    const seleccion=()=>nuevos.filter((p,i)=>checks[i].checked);
+    caja.onchange=()=>{const xs=seleccion();guardar.disabled=!xs.length;guardar.textContent=xs.length?'Sumar '+xs.length+' · '+$(xs.reduce((a,p)=>a+p.monto,0)):'Elegí los gastos';};
+    caja.onchange();
+    guardar.onclick=()=>{
+      if (state!==cuenta) {bg.remove();toast('Los datos cambiaron. Volvé a abrir el PDF.');return;}
+      const existentes=new Set(pagosDisponibles().map(p=>p.id)), xs=seleccion().filter(p=>!existentes.has(p.id));
+      if (!xs.length) {bg.remove();toast('Ya estaban registrados.');return;}
+      state.pagosPDF=(state.pagosPDF||[]).concat(xs);
+      for(const p of xs) if(p.tipo==='transferencia') {
+        state.ajustesPagos ||= {};
+        state.ajustesPagos[p.id]={...state.ajustesPagos[p.id],contar:true};
+      }
+      save();bg.remove();document.getElementById('guia')?.remove();
+      ui.hoyMes=xs.map(p=>p.fecha.slice(0,7)).sort().pop();ui.hoyPers='';ui.hoyTipo='';irA('hoy');
+    };
+  } catch(e) {caja.textContent='No pude abrir el PDF. Probá con el resumen original descargado de Mercado Pago, sin contraseña.';}
+  finally {if(pdf) pdf.destroy();}
+}
 function pagosDetectados() {
   const aj = state.ajustesPagos || {}, con = state.tarjetasConocidas || {}, deTarjeta = {};
   // a mail that names the holder teaches whose card it is, also for what comes from Mercado Pago with that card
   for (const p of buzon.pagos) if (p && p.ult4 && p.titularNombre) { const q = personaDeAviso(p.titularNombre); if (q) deTarjeta[p.ult4] = q; }
-  const ps = buzon.pagos.filter(p => p && /^[\w-]+$/.test(p.id) && /^\d{4}-\d{2}-\d{2}$/.test(p.fecha) && p.monto >= 0).map(p => {
+  const ps = pagosDisponibles().filter(p => p && /^[\w-]+$/.test(p.id) && /^\d{4}-\d{2}-\d{2}$/.test(p.fecha) && p.monto >= 0).map(p => {
     const a = aj[p.id] || {}, c = (p.ult4 && con[p.ult4]) || {};
     let medio = a.medio || c.medio || p.medio || '', marca = p.tarjeta || '';
     if (p.fuente === 'bbva' && !a.medio && !c.medio) {   // BBVA cards are Visa or Mastercard: if the mail was not clear, another payment with that card tells, or it is asked
       if (medio === 'otra') medio = 'credito';
-      if (medio === 'credito' && !marca && p.ult4) marca = (buzon.pagos.find(q => q.ult4 === p.ult4 && q.medio === 'credito' && q.tarjeta) || {}).tarjeta || '';
+      if (medio === 'credito' && !marca && p.ult4) marca = (pagosDisponibles().find(q => q.ult4 === p.ult4 && q.medio === 'credito' && q.tarjeta) || {}).tarjeta || '';
     }
     const nc = a.cuotas > 0 ? a.cuotas : p.cuotas;
     const d = { ...p, cuotas: nc > 1 ? nc : 1, cuotasMano: a.cuotas > 0, moneda: p.moneda || 'ARS', bruto: p.bruto || p.monto, medio,
@@ -1054,12 +1127,12 @@ function recordarFila(id, filaId, nombreNueva) {
     filaId = ya ? ya.id : uid();
     if (!ya) state.presu.filas.push({ id: filaId, nombre: nom, tipo: 'gasto', ...(c && c.cat ? { cat: c.cat } : {}) });
   }
-  const p = buzon.pagos.find(x => x.id === id), k = p && claveDest(p);
+  const p = pagosDisponibles().find(x => x.id === id), k = p && claveDest(p);
   if (k) { state.filaDest = state.filaDest || {}; if (filaId) state.filaDest[k] = filaId; else delete state.filaDest[k]; }
   return filaId;
 }
 function avisoFila(id, filaId) {
-  const f = state.presu.filas.find(x => x.id === filaId), p = buzon.pagos.find(x => x.id === id);
+  const f = state.presu.filas.find(x => x.id === filaId), p = pagosDisponibles().find(x => x.id === id);
   if (f) toast(`✓ Va en ${f.nombre}${p && claveDest(p) ? '. Lo próximo que le pagues a ese mismo destino va solo ahí.' : ''}`, 6000);
 }
 function filaPago_(id, v) {
@@ -1149,14 +1222,14 @@ function ajustarPago(id, cambios) {
 function medioPago(id, v) {
   if (!v) return;
   if (v === 'no') { ajustarPago(id, { no: true }); return; }
-  const [medio, tarjeta] = v.split('|'), p = buzon.pagos.find(x => x.id === id);
+  const [medio, tarjeta] = v.split('|'), p = pagosDisponibles().find(x => x.id === id);
   if (p && p.ult4) { state.tarjetasConocidas = state.tarjetasConocidas || {}; state.tarjetasConocidas[p.ult4] = { ...(state.tarjetasConocidas[p.ult4] || {}), medio, tarjeta: tarjeta || '' }; }
   ajustarPago(id, { medio, tarjeta: tarjeta || '' });
 }
 // Whose card it is, asked once per card
 function deQuienEs(id, pid) {
   if (!pid) return;
-  const p = buzon.pagos.find(x => x.id === id);
+  const p = pagosDisponibles().find(x => x.id === id);
   if (p && p.ult4) { state.tarjetasConocidas = state.tarjetasConocidas || {}; const { mio, ajena, ...c } = state.tarjetasConocidas[p.ult4] || {}; state.tarjetasConocidas[p.ult4] = { ...c, de: pid }; ajustarPago(id, { no: undefined }); }
   else ajustarPago(id, { asig: pid });
 }
@@ -1281,7 +1354,7 @@ function quienPago(id, v) {
   ajustarPago(id, { asig: mitad ? { partes: [{ de: state.principal, frac: .5 }, { de: mitad, frac: .5 }] } : v });
 }
 function recordarCat(id, cat) {
-  const p = buzon.pagos.find(x => x.id === id), c = p && comercio(p.comercio || ''), k = p && claveDest(p);
+  const p = pagosDisponibles().find(x => x.id === id), c = p && comercio(p.comercio || ''), k = p && claveDest(p);
   if (k) { state.catDest = state.catDest || {}; if (cat) state.catDest[k] = cat; else delete state.catDest[k]; }   // same shop or same person next time
   if (p && p.tipo !== 'transferencia' && c && cat && !GENERICOS.includes(c)) state.catComercio[c] = cat;
 }
@@ -1291,7 +1364,7 @@ function catPago(id, cat) {
   ajustarPago(id, { cat });
 }
 function recuperarPago(id) {
-  const p = buzon.pagos.find(x => x.id === id), c = p && p.ult4 && (state.tarjetasConocidas || {})[p.ult4];
+  const p = pagosDisponibles().find(x => x.id === id), c = p && p.ult4 && (state.tarjetasConocidas || {})[p.ult4];
   if (c) delete c.ajena;
   ajustarPago(id, { no: undefined });
 }
@@ -1498,9 +1571,10 @@ function renderEsteMes() {
   let h = lider(`${pid === yo ? (k === mesHoy() ? 'Ya gastaste' : 'Gastaste') : esc(nombre(pid)) + ' gastó'} en ${mesN}`, $0(suma(xs, pid)), `${pid === yo ? 'Tu parte. ' : ''}Es plata que ya salió de la cuenta: las tarjetas de crédito van aparte.`);
   if (gente.length > 1) h += tiraTotales(gente, 'hoyPers');
   const act = buzon.actualizado ? new Date(buzon.actualizado).toLocaleString('es-AR', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
-  const conexion = `<p class="muted" style="margin:0 0 10px">${act ? `Última lectura: ${act} · ${buzon.pagos.length} pagos guardados.` : 'Conectá Mercado Pago y tus mails, y los pagos aparecen acá solos.'}</p>${buzon.errores.map(e => `<p class="bad" style="margin:0 0 10px">${esc(e)}</p>`).join('')}<button class="${act ? '' : 'primary'}" onclick="abrirConexion()">${act ? 'Ver la conexión' : 'Conectar Mercado Pago y mails'}</button>`;
+  const conexion = `<p class="muted" style="margin:0 0 10px">${act ? `Última lectura: ${act} · ${buzon.pagos.length} pagos guardados.` : 'Conectá Mercado Pago y tus mails, y los pagos aparecen acá solos.'}</p>${buzon.errores.map(e => `<p class="bad" style="margin:0 0 10px">${esc(e)}</p>`).join('')}<button class="${act ? '' : 'primary'}" onclick="abrirConexion()">${act ? 'Ver la conexión' : 'Configurar desde una computadora'}</button>`;
   const problema = !act || buzon.errores.length;
-  if (problema) h += `<div class="card"><h2>Detección automática</h2>${conexion}</div>`;
+  h += botonResumenMP();
+  if (problema) h += `<details style="margin:14px 0"><summary>Detección automática · Opcional</summary>${conexion}</details>`;
   const sin = state.peajes ? [] : clas.filter(c => c.sit === 'cuenta' && pareceaPeaje(c));
   if (sin.length >= 3) h += `<div class="copiasbox"><div class="copiarow" style="border:0;margin:0;padding:0"><span>Hay <b>${sin.length} pagos chicos sin nombre</b> por ${$0(sin.reduce((a, c) => a + c.monto, 0))}. ¿Son peajes de TelePASE?</span><span class="sp"></span><button class="small primary" onclick="sonPeajes()">Sí, son peajes</button></div></div>`;
 
@@ -2056,7 +2130,7 @@ function saldoConPorcentaje(libre, ingreso) {
 
 function renderInicio() {
   const k = mesActual(), hoy = mesHoy(), t = totalesPresu(k), a = totalesPresu(mesAntes(k)), p = proyectarMes(k), pen = pendientes(), mesN = mesPalabra(k), contra = mesPalabra(mesAntes(k));
-  if (!hayDatos() && !buzon.pagos.length) return estadoVacio('Empezá con tu último resumen', 'Subí el PDF de la Visa o la Mastercard y te muestro cuánto gastaste, cuánto te deben y qué se viene.');
+  if (!hayDatos() && !buzon.pagos.length) return estadoVacio('Empezá con tu último resumen', 'Subí el PDF de la Visa o la Mastercard y te muestro cuánto gastaste, cuánto te deben y qué se viene.') + botonResumenMP();
   const falta = !t.ingreso && k >= hoy, usa = falta && p.ingreso.est > 0;   // with no income written yet the subtraction would say nothing
   const gastado = usa ? p.gasto.total : t.gasto, ahorro = usa ? p.ahorro.total : t.ahorro, ingreso = usa ? p.ingreso.total : t.ingreso, libre = usa ? p.libre : t.queda;
   const proyLinea = !usa && p.hayEst && Math.abs(p.libre - t.queda) > 0.5 ? `<div class="estima">${ic('clock')}<span>${k > hoy ? 'Con lo que se repite' : 'Al cierre'} te quedarían unos <b>${conSigno(p.libre)}</b></span></div>` : '';
@@ -3264,7 +3338,7 @@ function recuperarDescartada() {
   if (!confirm('Esto reemplaza los datos actuales por la copia que se descartó. Los actuales quedan guardados como descartados, por si te arrepentís. ¿Seguir?')) return;
   const actual = state; state = x.data; guardarDescartada(actual); save(); refrescarConfig(); toast('Copia recuperada ✓');
 }
-const hayDatos = () => (state.lotesUSD || []).length > 0 || Object.keys(state.meses).length > 0 || (state.viajes || []).length > 0 || Object.keys(state.presu?.valores || {}).length > 0;
+const hayDatos = () => !!state.pagosPDF?.length || (state.lotesUSD || []).length > 0 || Object.keys(state.meses).length > 0 || (state.viajes || []).length > 0 || Object.keys(state.presu?.valores || {}).length > 0;
 // The account just connected has no data file and this device already has data: never copy it there without asking.
 function preguntarCuentaNueva() {
   return new Promise(res => {
@@ -5333,7 +5407,11 @@ function abrirGuia() {
     <details><summary>2. Cargar mi primer resumen</summary><ol><li>Descargá el PDF original del banco para Visa o Mastercard.</li><li>Elegí el archivo con el botón de abajo o con la flecha hacia arriba de la pantalla principal.</li><li>En Tarjetas, revisá el mes de vencimiento y los importes. Tocá una compra para repartirla. Agregá personas desde ⋯ → Configuración.</li></ol>
     <button class="guiaAccion" onclick="document.getElementById('guia').remove();document.getElementById('file').click()">Elegir PDF</button></details>
     <details><summary>3. Registrar ingresos y ahorro</summary><p>Abrí Finanzas, elegí el mes y entrá en Mensual. En Ingresos y ahorro, tocá Editar para agregar conceptos. Anotá lo que cobraste y lo que separaste para ahorrar. En Inicio vas a ver el saldo libre.</p></details>
-    <details open><summary>4. Detectar pagos automáticamente</summary>
+    <details open><summary>4. Mercado Pago desde el celular</summary>
+    <p>Para empezar solo necesitás el resumen de cuenta en pesos. No hace falta conectar Gmail ni crear claves.</p>
+    <ol><li>En Mercado Pago, buscá el resumen de cuenta en Actividad o Reportes. Si no lo encontrás, buscá «resumen de cuenta» en Ayuda.</li><li>Elegí el mes y descargá el PDF original.</li><li>Elegilo acá o en Directos. Revisá las salidas y marcá solo las que sean gastos.</li></ol>
+    ${botonResumenMP()}</details>
+    <details><summary>Avanzado · Detectar pagos automáticamente</summary>
     <p>Opcional. Prepará una computadora y abrí tu cuenta de Google y tu cuenta de Mercado Pago.</p>
     <button class="guiaAccion" onclick="document.getElementById('guia').remove();abrirConexion()">Configurar Mercado Pago y Gmail</button></details>
     <button class="primary guiaAccion" onclick="document.getElementById('guia').remove()">Volver a la app</button></div>`;
