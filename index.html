@@ -1629,14 +1629,15 @@ function periodosDelLink(pid) {
   function periodo(k, resumen) {
     const d = datosProx(k, pid), mes = state.meses[k];
     const tarjetas = d.tarjetas.filter(x => !resumen || x.real);
-    const vista = { mes: mesNombre(k), total: d.total, ...(!resumen && d.usd ? {usd:d.usd} : {}), tarjetas, fechas: tarjetas.map(x => fechasTarjeta(x.t, k)).filter(Boolean) };
+    const vista = { mes: mesNombre(k), total: d.total, ...(!resumen && d.usd ? {usd:d.usd} : {}), tarjetas, fechas: d.tarjetas.map(x => fechasTarjeta(x.t, k)).filter(Boolean) };
     if (resumen) {
       const e = estadoPago(mes, pid, totalesPorTarjeta(mes));
       vista.total = e.deuda;
       vista.pagado = e.cobrado;
       vista.saldo = e.falta;
       vista.favor = e.aFavor;
-      vista.parcial = ORDEN_TARJ.some(t => ultimoResumen(t) && !mes.resumenes[t]);
+      vista.estimadas = d.tarjetas.filter(x => !x.real);
+      vista.parcial = vista.estimadas.length > 0 || ORDEN_TARJ.some(t => ultimoResumen(t) && !mes.resumenes[t]);
       vista.pagos = Object.entries((mes.pagos || {})[pid] || {}).flatMap(([t, xs]) =>
         xs.map(p => ({ t, monto: p.monto, fecha: p.fecha || '' })));
     }
