@@ -2152,12 +2152,14 @@ function fichaPersona(mk, mes, pid, tot, porT) {
 function filaMov(mk, g, mes, fp) {
   const m = montoPesos(g, mes), tit = g.titular === 'IMPUESTOS' || g.auto === g.de ? '' : g.titular ? g.titular.replace(/[^\s]+/g, w => w[0] + w.slice(1).toLowerCase()) : '', rk = cambiado(g) && reglaKey(g.tarjeta, g), id = `'${mk}','${g.id}'`, sel = (ui.sel || {})[g.id];
   const opts = personasOrden().map(p => `<option value="${p.id}" ${p.id === g.de ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('') + `<option value="${DIVIDIDO}" ${g.de === DIVIDIDO ? 'selected' : ''}>${g.de === DIVIDIDO ? '➗ Dividido' : '➗ Dividir entre varios…'}</option><option value="${NO_CONTAR}" ${g.de === NO_CONTAR ? 'selected' : ''}>No sumar a nadie</option>`;
+  const parteFiltrada = fp && g.de === DIVIDIDO;
+  const fraccionVisible = parteFiltrada ? fracDe(g, fp) : 1;
   const quien = g.de === DIVIDIDO ? 'dividido' : nombre(g.de);
   return `<div class="mrow ${g.de === NO_CONTAR ? 'excl' : ''} ${sel ? 'elegida' : ''}"><input type="checkbox" class="mchk" aria-label="Elegir ${esc(g.desc)}" ${sel ? 'checked' : ''} onchange="elegirMov('${g.id}',this.checked)">
     <button class="mdet" title="Ver y editar el detalle" onclick="abrirDividir(${id})"><span class="mdesc">${esc(ocultarNumeros(g.desc))}</span>
       <span class="mmeta" style="display:block"><span class="tag ${g.tarjeta.toLowerCase()}">${nombreTarjeta(g.tarjeta)}</span>${esCelu() && !fp ? ' ' + esc(quien) : ''}${g.cuota ? ` · cuota ${g.cuota} · compra del ${fechaCorta(g.fecha)}` : ''}${tit ? ' · ' + esc(tit) : ''}${origenDe(g) === 'manual' ? ' · <span class="tag">a mano</span>' : ''}${rk && mismaAsignacion(state.reglas[rk], asignacion(g)) ? ' · <span class="tag mem" title="Esta cuota se asigna sola en los próximos meses">recordado</span>' : cambiado(g) ? ' · <span class="tag mem">reasignado</span>' : ''}</span>
-      ${g.de === DIVIDIDO ? `<span class="split">${partes(g).map(q => `<span class="${q.de === fp ? 'yo' : ''}">${esc(nombre(q.de))} ${$0(m * q.frac)}</span>`).join('')}</span>` : ''}${g.nota ? `<span class="nota" style="display:block">${esc(g.nota)}</span>` : ''}</button>
-    <span class="mamt ${m < 0 ? 'neg' : ''}">${$(m)}${g.usd ? `<span class="mmeta" style="display:block">U$S ${fmt.format(g.usd)}</span>` : ''}</span>
+      ${g.de === DIVIDIDO ? `<span class="split">${partes(g).map(q => `<span class="${q.de === fp ? 'yo' : ''}">${esc(nombre(q.de))} ${$(m * q.frac)}</span>`).join('')}</span>` : ''}${g.nota ? `<span class="nota" style="display:block">${esc(g.nota)}</span>` : ''}</button>
+    <span class="mamt ${m < 0 ? 'neg' : ''}">${parteFiltrada ? `<span class="mmeta" style="display:block">Parte de ${esc(nombre(fp))}</span>` : ''}${$(m * fraccionVisible)}${g.usd ? `<span class="mmeta" style="display:block">U$S ${fmt.format(g.usd * fraccionVisible)}</span>` : ''}</span>
     <span class="mcat"><select class="who" aria-label="De quién es ${esc(g.desc)}" onchange="cambiarDe(${id},this.value)">${opts}</select><select class="cat ${g.cat ? '' : 'sincat'}" aria-label="Categoría de ${esc(g.desc)}" onchange="setCategoria(${id},this.value)">${opcionesCat(g.cat)}</select></span>
     <button class="mas ghost" title="${g.manual ? 'Borrar' : 'Nota o división'}" aria-label="${g.manual ? 'Borrar' : 'Agregar nota a'} ${esc(g.desc)}" onclick="${g.manual ? `borrarGasto(${id},true)` : `abrirDividir(${id},true)`}">${ic(g.manual ? 'x' : 'note')}</button></div>`;
 }
@@ -3585,6 +3587,7 @@ function abrirDividir(mk, id, aNota) {
   bg.onclick = e => { if (e.target === bg) bg.remove(); };
   bg.innerHTML = `<div class="modal" style="max-width:520px">
     <h3>${esc(ocultarNumeros(g.desc))}</h3>
+    ${g.de === DIVIDIDO ? '<div class="muted">Total de la compra</div>' : ''}
     ${g.manual ? `<div class="toolbar" style="margin:12px 0 6px">
         <input type="text" id="divDesc" value="${esc(g.desc)}" placeholder="Descripción" style="flex:1;min-width:160px">
         <input type="date" id="divFecha" value="${g.fecha}">
