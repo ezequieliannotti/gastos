@@ -165,11 +165,12 @@ function pintar(datos, indice = 0) {
     m.append(nav);
   }
   const fila = (n, v) => el('div', 'mov', el('span', '', n), el('b', '', plata(v)));
+  const estimadas = d.estimadas || [];
   if (real) {
     const pendiente = d.saldo >= .005, credito = d.favor >= .005;
     m.append(el('div', '', d.mes + ' · ' + (pendiente ? 'Te falta transferir' : credito ? 'Saldo a favor' : d.pagado ? '✓ Pagado' : 'Sin saldo pendiente')),
       el('div', 'grande', plata(credito ? d.favor : pendiente ? d.saldo : 0)));
-    if (d.parcial) m.append(el('p', 'est', 'Solo incluye los resúmenes cargados. Falta otra tarjeta.'));
+    if (d.parcial) m.append(el('p', 'est', estimadas.length ? `El saldo solo incluye los resúmenes cargados. ${estimadas.map(t => t.t).join(' y ')} figura como estimación y no se suma al saldo.` : 'Solo incluye los resúmenes cargados. Falta otra tarjeta.'));
     const caja = el('div', 'card', fila('Total del resumen', d.total), fila('Ya transferiste', d.pagado));
     if (d.total > 0) {
       const barra = el('progress', '');
@@ -183,10 +184,13 @@ function pintar(datos, indice = 0) {
     m.append(el('div', '', d.mes + (est ? ' · Estimado' : ' · Resumen')), el('div', 'grande', importe(d)));
     if (est) m.append(el('p', 'est', datos.personal ? 'Tu parte de las tarjetas. Puede cambiar con el resumen.' : 'Puede cambiar con el resumen. No se suma al saldo a pagar.'));
   }
-  m.append(...partes(d), ...finCuotas(d), fechas(d.fechas || []));
-  for (const t of d.tarjetas) {
-    const c = el('details', 'card', el('summary', '', el('span', t.t === 'Visa' ? 'visa' : 'mastercard', t.t), el('b', '', importe(t)))); c.open = true;
-    if (real) {
+  const tarjetas = [...d.tarjetas, ...estimadas];
+  m.append(...partes(d), ...finCuotas({...d, tarjetas}), fechas(d.fechas || []));
+  for (const t of tarjetas) {
+    const c = el('details', 'card', el('summary', '', el('span', t.t === 'Visa' ? 'visa' : 'mastercard', t.t + (estimadas.includes(t) ? ' · Estimado' : '')), el('b', '', importe(t)))); c.open = true;
+    if (estimadas.includes(t)) {
+      c.append(el('p', 'est', 'Estimado · Falta el resumen. Todavía no se suma al saldo a pagar.'));
+    } else if (real) {
       const pago = d.pagos.filter(p => p.t === t.t).reduce((s,p) => s + p.monto, 0);
       const resto = t.total - pago;
       c.append(fila(resto < -.005 ? 'A favor' : 'Pendiente', Math.abs(resto)));
@@ -200,7 +204,7 @@ function pintar(datos, indice = 0) {
     }
     m.append(c);
   }
-  m.append(el('p', 'muted', (d.tarjetas.length ? '' : 'Todavía no hay gastos para este mes. ') + 'Actualizado el ' + act.toLocaleString('es-AR', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) + '.'));
+  m.append(el('p', 'muted', (tarjetas.length ? '' : 'Todavía no hay gastos para este mes. ') + 'Actualizado el ' + act.toLocaleString('es-AR', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) + '.'));
   m.append(...graficoCompromisos(datos.compromisos, d.mes));
 }
 function aviso(t) { document.getElementById('m').replaceChildren(el('h1', '', 'Mis gastos'), el('div', 'card', t)); }
