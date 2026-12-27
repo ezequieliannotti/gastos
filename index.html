@@ -1609,11 +1609,23 @@ function abrirConexion() {
     <ol><li>En Apps Script, tocá el engranaje de la izquierda. En Configuración del proyecto, marcá la opción para mostrar el archivo de manifiesto <b>appsscript.json</b> en el editor.</li>
     <li>Volvé acá y copiá la lista.<br><button ${ok ? '' : 'disabled'} onclick="copiarLector('json')">Copiar los permisos</button></li>
     <li>En Google, volvé a Editor (ícono &lt; &gt;). Abrí <b>appsscript.json</b>, seleccioná todo su contenido, pegá la lista y guardá. El programa del paso 2 queda en su archivo .gs.</li></ol></details>
-    <details><summary>4. Obtener tu clave de Mercado Pago</summary>
-    <ol><li>Entrá en <a href="https://www.mercadopago.com.ar/developers/panel/app" target="_blank" rel="noopener">Tus integraciones</a> con la cuenta de Mercado Pago que usás para pagar.</li>
-    <li>Elegí tu aplicación o tocá <b>Crear aplicación</b>. Poné un nombre que reconozcas y completá los datos que Mercado Pago solicite. Si no tenés acceso a las credenciales, consultá con su soporte.</li>
-    <li>Dentro de la aplicación, buscá <b>Credenciales de producción</b>. Si te pide activarlas, seguí las indicaciones de Mercado Pago.</li>
-    <li>Buscá <b>Access Token</b> y tocá copiar. La clave pública (Public Key) y las credenciales de prueba no sirven para leer tus operaciones reales.</li></ol>
+    <details><summary>4. Crear la aplicación y obtener tu clave de Mercado Pago</summary>
+    <p>La aplicación es el registro que te permite obtener una clave para consultar pagos. No hace falta programar una tienda ni hacer una compra de prueba. Hacé este paso desde una computadora.</p>
+    <p><b>¿Ya funciona tu lector?</b> Conservá tu aplicación y tu clave, incluso si elegiste Checkout Pro. Para comprobar la conexión, pasá al paso 6. Si solo necesitás buscar la clave de una aplicación existente, abrila y seguí desde «Credenciales de producción».</p>
+    <h4>Crear una aplicación nueva</h4>
+    <ol><li>Abrí <a href="https://www.mercadopago.com.ar/developers/panel/app" target="_blank" rel="noopener">Tus integraciones</a>. Comprobá que entraste con la cuenta de Mercado Pago cuyos movimientos querés consultar. Tocá <b>Crear aplicación</b>.</li>
+    <li><b>Nombre de la aplicación.</b> Escribí, por ejemplo, <b>Mis gastos Ana</b>. Usá tu propio nombre o un apodo. Si ya está ocupado, agregá un número. Evitá poner tu DNI, correo o claves.</li>
+    <li><b>Tipo de pago.</b> Si te pregunta qué tipo de pagos vas a integrar, elegí <b>Pagos online</b>. Mercado Point corresponde a una terminal física.</li>
+    <li><b>Plataforma.</b> Si pregunta si usás una plataforma de e-commerce o una tienda prediseñada, elegí <b>No</b> o <b>Desarrollo propio</b> para este lector de Apps Script.</li>
+    <li><b>Producto o solución.</b> Entre Checkout Pro, Checkout API y otras opciones, elegí <b>Checkout API</b> para seguir esta guía. Checkout Pro ofrece una página de cobro que este lector no utiliza.</li>
+    <li><b>Tipo de API.</b> Si te ofrece <b>API Orders</b> y <b>API Payments</b>, elegí <b>API Payments</b> (Pagos). El programa consulta pagos individuales y busca movimientos con <b>/v1/payments</b>. No crea órdenes de compra.</li>
+    <li><b>Sitio web o URL.</b> Si es opcional, dejalo vacío. Si te pide información obligatoria sobre tu negocio, completá solo datos reales que correspondan a tu actividad.</li>
+    <li><b>Confirmación.</b> Revisá el nombre y las opciones. Leé las condiciones, aceptalas si estás de acuerdo, completá la verificación si aparece y tocá <b>Crear aplicación</b> o <b>Confirmar</b>.</li></ol>
+    <div class="guiaNota"><b>¿Solo aparece API Orders?</b> Volvé un paso y revisá si elegiste Checkout API. Si Payments sigue sin aparecer, consultá a soporte de Mercado Pago sobre el acceso a /v1/payments/search para tu cuenta. Las opciones pueden variar. No borres una integración que ya usás.</div>
+    <h4>Credenciales de producción</h4>
+    <ol><li>En <b>Tus integraciones</b>, abrí la aplicación por su nombre. Buscá <b>Credenciales de producción</b> en el menú o en la sección Producción.</li>
+    <li>Si aparece <b>Activar credenciales</b>, seguí la verificación de Mercado Pago. Si te pide un rubro o una web comercial que no tenés, consultá a soporte antes de continuar.</li>
+    <li>Buscá <b>Access Token</b> y tocá el ícono de copiar a su lado. La Public Key, el ID de aplicación y las credenciales de prueba no sirven para consultar movimientos reales. Volvé a esta pestaña y abrí el paso 5.</li></ol>
     <p class="bad">Esta clave da acceso a tu cuenta. No la compartas por chat, en capturas ni en esta página. Si se expone, renovala en Mercado Pago.</p></details>
     <details><summary>5. Guardar la clave en tu proyecto</summary>
     <ol><li>En el engranaje de Apps Script, bajá hasta <b>Propiedades de la secuencia de comandos</b>.</li><li>Tocá Agregar propiedad. En el campo de nombre escribí <b>MP_TOKEN</b> en mayúsculas y con el guion bajo.</li><li>En Valor pegá el Access Token sin comillas. Guardá las propiedades. Si ya existe MP_TOKEN, editá su valor. Nunca pegues la clave en el código.</li></ol></details>
