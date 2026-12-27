@@ -3490,11 +3490,12 @@ async function importar(file) {
   const mes = state.meses[key] || (state.meses[key] = { dolar: state.dolar, resumenes: {}, gastos: [], pagos: {} });
 
   // When re-uploading the same card/month keep the manual reassignments.
-  const previos = {}, notasPrev = {}, catPrev = {};
+  const previos = {}, notasPrev = {}, catPrev = {}, asignacionesPrevias = {};
   if (mes.resumenes[r.tarjeta]) {
     if (!confirm(`Ya hay un resumen ${r.tarjeta} cargado para ${mesNombre(key)}. ¿Reemplazarlo?\n(Se mantienen los cambios de "de quién" que hiciste)`)) return;
     for (const g of mes.gastos) if (g.tarjeta === r.tarjeta) {
       previos[matchKey(g)] = asignacion(g);
+      if (g.de === NO_CONTAR && g.asignacionPrevia) asignacionesPrevias[matchKey(g)] = g.asignacionPrevia;
       if (g.nota) notasPrev[matchKey(g)] = g.nota;
       if (g.catManual) catPrev[matchKey(g)] = g.cat;
     }
@@ -3512,6 +3513,7 @@ async function importar(file) {
     if (rk && state.reglas[rk]) { aplicarAsignacion(item, state.reglas[rk]); recordados++; }
     const pk = matchKey(item);
     if (previos[pk] !== undefined) aplicarAsignacion(item, previos[pk]);
+    if (asignacionesPrevias[pk]) item.asignacionPrevia = asignacionesPrevias[pk];
     state.notas = state.notas || {};
     if (rk && state.notas[rk]) item.nota = state.notas[rk];
     if (notasPrev[pk]) item.nota = notasPrev[pk];
@@ -3570,6 +3572,23 @@ function ponerAsignacion(mk, g, a) {
 }
 
 // ===== DIVIDIR UN GASTO =====
+function alternarCargoResumen(mk, id) {
+  const g = state.meses[mk]?.gastos.find(x => x.id === id);
+  if (!g || g.manual || g.cuota) return;
+  const excluir = g.de !== NO_CONTAR;
+  if (excluir) {
+    g.asignacionPrevia = asignacion(g);
+    aplicarAsignacion(g, NO_CONTAR);
+  } else {
+    const anterior = g.asignacionPrevia || g.auto;
+    aplicarAsignacion(g, anterior && anterior !== NO_CONTAR && anterior !== DIVIDIDO ? anterior : state.principal);
+    delete g.asignacionPrevia;
+  }
+  document.getElementById('div')?.remove();
+  save();
+  render();
+  toast(excluir ? 'Cargo excluido de los gastos de este mes' : 'Cargo incluido en los gastos');
+}
 function abrirDividir(mk, id, aNota) {
   const mes = state.meses[mk];
   const g = mes.gastos.find(x => x.id === id);
@@ -3586,7 +3605,11 @@ function abrirDividir(mk, id, aNota) {
         <input type="date" id="divFecha" value="${g.fecha}">
         $ <input type="text" id="divMonto" value="${fmt.format(g.pesos)}" style="width:120px;text-align:right" oninput="divIguales()">
       </div>` : `<div style="font-size:22px;font-weight:650;margin:8px 0 4px">${$(total)}</div>`}
-    ${fichaGasto(mk, g, mes)}
+    ${!g.manual && !g.cuota ? `<div style="margin:10px 0">
+      <button class="small" onclick="alternarCargoResumen('${mk}','${id}')">${g.de === NO_CONTAR ? 'Volver a incluir en los gastos' : 'Excluir de mis gastos'}</button>
+      <p class="muted chico">${g.de === NO_CONTAR ? 'Excluido de los totales.' : 'Solo afecta este cargo del mes.'} El saldo original del PDF se conserva.</p>
+    </div>` : ''}
+    ${fichaGasto(mk, g, mes)} 
     <h4 style="margin:4px 0 4px">De quién es</h4>
     <div class="muted" style="font-size:12.5px;margin-bottom:12px">Marcá a quién más sumar y se divide en partes iguales. Si no es mitad y mitad, escribí el monto de cada uno.</div>
     <div id="divRows">${personasOrden().map(p => {
