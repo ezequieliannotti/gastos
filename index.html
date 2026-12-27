@@ -2155,6 +2155,7 @@ function filaMov(mk, g, mes, fp) {
       ${g.de === DIVIDIDO ? `<span class="split">${partes(g).map(q => `<span class="${q.de === fp ? 'yo' : ''}">${esc(nombre(q.de))} ${$0(m * q.frac)}</span>`).join('')}</span>` : ''}${g.nota ? `<span class="nota" style="display:block">${esc(g.nota)}</span>` : ''}</button>
     <span class="mamt ${m < 0 ? 'neg' : ''}">${$(m)}${g.usd ? `<span class="mmeta" style="display:block">U$S ${fmt.format(g.usd)}</span>` : ''}</span>
     <span class="mcat"><select class="who" aria-label="De quién es ${esc(g.desc)}" onchange="cambiarDe(${id},this.value)">${opts}</select><select class="cat ${g.cat ? '' : 'sincat'}" aria-label="Categoría de ${esc(g.desc)}" onchange="setCategoria(${id},this.value)">${opcionesCat(g.cat)}</select></span>
+    ${!g.manual && !g.cuota && /\bRG[.\s]*5617\b/i.test(g.desc) ? `<button class="small" style="grid-column:1/-1;order:6;justify-self:start" onclick="alternarCargoResumen(${id})">${g.de === NO_CONTAR ? 'Volver a incluir' : 'No sumar a nadie'}</button>` : ''}
     <button class="mas ghost" title="${g.manual ? 'Borrar' : 'Nota o división'}" aria-label="${g.manual ? 'Borrar' : 'Agregar nota a'} ${esc(g.desc)}" onclick="${g.manual ? `borrarGasto(${id},true)` : `abrirDividir(${id},true)`}">${ic(g.manual ? 'x' : 'note')}</button></div>`;
 }
 // By purchase date; the installments of older purchases and the taxes go in groups of their own, because their date is not of this period
@@ -3587,7 +3588,7 @@ function alternarCargoResumen(mk, id) {
   document.getElementById('div')?.remove();
   save();
   render();
-  toast(excluir ? 'Cargo excluido de los gastos de este mes' : 'Cargo incluido en los gastos');
+  toast(excluir ? 'Cargo excluido para todos este mes' : 'Cargo incluido en los gastos');
 }
 function abrirDividir(mk, id, aNota) {
   const mes = state.meses[mk];
@@ -3606,7 +3607,7 @@ function abrirDividir(mk, id, aNota) {
         $ <input type="text" id="divMonto" value="${fmt.format(g.pesos)}" style="width:120px;text-align:right" oninput="divIguales()">
       </div>` : `<div style="font-size:22px;font-weight:650;margin:8px 0 4px">${$(total)}</div>`}
     ${!g.manual && !g.cuota ? `<div style="margin:10px 0">
-      <button class="small" onclick="alternarCargoResumen('${mk}','${id}')">${g.de === NO_CONTAR ? 'Volver a incluir en los gastos' : 'Excluir de mis gastos'}</button>
+      <button class="small" onclick="alternarCargoResumen('${mk}','${id}')">${g.de === NO_CONTAR ? 'Volver a incluir en los gastos' : 'No sumar a nadie'}</button>
       <p class="muted chico">${g.de === NO_CONTAR ? 'Excluido de los totales.' : 'Solo afecta este cargo del mes.'} El saldo original del PDF se conserva.</p>
     </div>` : ''}
     ${fichaGasto(mk, g, mes)} 
