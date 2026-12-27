@@ -375,6 +375,16 @@ table.presu .concepto button { max-width:100%; min-width:0; white-space:normal; 
   .presuwrap table.presu tr td.n.cur { background:var(--accent-soft); }
   .presuwrap table.presu thead th.n { padding:9px 3px; font-weight:650; }
 }
+#bienv .modal,#guia .modal,#conpag .modal{max-width:550px!important;overflow-wrap:anywhere;line-height:1.5}
+.guiaPaso{color:var(--accent);font-size:13px;font-weight:650;margin-bottom:6px}
+.guiaAccion{width:100%;margin-top:10px;white-space:normal}
+.guiaNota{background:var(--accent-soft);padding:12px 14px;border-radius:12px;margin:14px 0;font-size:14px}
+#guia details,#conpag details{border-top:1px solid var(--border-strong);padding:13px 0}
+#guia summary,#conpag summary{cursor:pointer;font-weight:650}
+#guia li,#conpag li{margin:9px 0}
+#guia ol,#conpag ol{padding-left:22px;font-size:15px}
+#conpag a{color:var(--accent);text-decoration:underline}
+#conpag button{white-space:normal}
 </style>
 </head>
 <body>
@@ -395,6 +405,7 @@ table.presu .concepto button { max-width:100%; min-width:0; white-space:normal; 
   <div class="menu">
     <button class="iconbtn" id="menuBtn" aria-label="Más acciones" aria-haspopup="true" aria-expanded="false" aria-controls="menu" onclick="toggleMenu()"><span data-i="more"></span></button>
     <div class="menupop" id="menu" hidden>
+      <button onclick="toggleMenu(false);abrirGuia()">Ayuda y primeros pasos</button>
       <button onclick="toggleMenu(false);exportarExcel()"><span data-i="download"></span>Descargar Excel</button>
       <button id="archivoBtn" onclick="toggleMenu(false);clickArchivo()">Guardar en archivo</button>
       <button onclick="toggleMenu(false);abrirConfig()"><span data-i="sliders"></span>Configuración</button>
@@ -1581,22 +1592,44 @@ function bandejaPagos() {
 function abrirConexion() {
   document.getElementById('conpag')?.remove();
   const bg = document.createElement('div'); bg.className = 'modal-bg'; bg.id = 'conpag';
-  bg.onclick = e => { if (e.target === bg) bg.remove(); };
   const ok = drive.estado === 'ok' && buzon.id;
-  bg.innerHTML = `<div class="modal"><h3>Conectar tus pagos</h3>
-    <p class="muted">Un programa tuyo, en tu cuenta de Google, busca tus pagos cada 15 minutos y los deja en un archivo de tu Drive. Se hace una sola vez y desde la compu.</p>
-    <ol class="pasos">
-      <li><b>Crear el archivo donde se anotan los pagos.</b><br>${ok ? '<span class="ok">✓ Listo</span>' : drive.estado === 'ok' ? '<button class="small primary" onclick="crearBuzon()">Crear en mi Drive</button>' : 'Primero conectá Google Drive con el botón de arriba a la derecha.'}</li>
-      <li><b>Crear el programa.</b> Entrá a <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> con la misma cuenta. Borrá lo que aparece, pegá esto y guardá.<br><button class="small" ${ok ? '' : 'disabled'} onclick="copiarLector('gs')">Copiar el programa (con autorizaciones)</button></li>
-      <li><b>Darle solo los permisos que necesita.</b> En ⚙ Configuración del proyecto, tildá "Mostrar el archivo de manifiesto". Volvé al editor, abrí <b>appsscript.json</b>, reemplazá todo por esto y guardá. Son: leer mails, usar tu Drive, consultar Mercado Pago y correr solo.<br><button class="small" ${ok ? '' : 'disabled'} onclick="copiarLector('json')">Copiar los permisos</button></li>
-      <li><b>Poner tu clave de Mercado Pago.</b> La sacás de <a href="https://www.mercadopago.com.ar/developers/panel/app" target="_blank" rel="noopener">Tus integraciones</a>: creá una aplicación y copiá el <b>Access Token</b> de producción. Pegalo en ⚙ Configuración del proyecto → Propiedades de la secuencia de comandos, con el nombre <b>MP_TOKEN</b>.
-        <div class="bad" style="font-size:13px;margin-top:4px">Esa clave da acceso a tu cuenta: no la mandes por chat ni la pegues en esta página. Si te equivocás, la podés renovar ahí mismo.</div></li>
-      <li><b>Si falta una compra prepaga.</b> En tu proyecto existente, actualizá el programa y guardá el número de operación en la propiedad MP_OPERACION. Ejecutá recuperarPrepaga una vez. Solo se importa si Mercado Pago permite consultar ese número y verificar la compra.</li>
-      <li><b>Activar los avisos de tu banco.</b> En la banca online de BBVA: Mis gestiones → Mensajes y alertas → Notificación de consumos con tarjetas. Elegí que lleguen <b>por mail</b> y activá las dos tarjetas. Así entra también lo que pagás acercando el celular con Google o Apple, porque es la misma tarjeta. Los consumos de las tarjetas adicionales también entran, cada uno a nombre de su persona.</li>
-      <li><b>Probar.</b> En el editor elegí la función <b>probar</b> y tocá Ejecutar. Google te pide permiso y avisa que la app no está verificada, porque la creaste vos. Abajo vas a ver cuántos pagos encontró, sin guardar nada.</li>
-      <li><b>Activar.</b> Si se ve bien, ejecutá <b>activar</b>. Desde ahí funciona solo. Para frenarlo, ejecutá <b>desactivar</b>.</li>
-    </ol>
-    <div style="text-align:right"><button class="primary" onclick="document.getElementById('conpag').remove()">Listo</button></div></div>`;
+  bg.innerHTML = `<div class="modal" role="dialog" aria-labelledby="tituloMP">
+    <div class="guiaPaso">Ayuda · Configuración opcional</div>
+    <h3 id="tituloMP">Mercado Pago y Gmail</h3>
+    <p>Hacelo desde una computadora. Dejá esta pestaña abierta y volvé después de cada paso. Usá la misma cuenta de Google para Drive, Gmail y Apps Script.</p>
+    <div class="guiaNota">El programa busca avisos de pago en Gmail y consulta Mercado Pago cada 15 minutos. Requiere permiso para leer tu correo, administrar todo tu Drive, conectarse a servicios externos y ejecutarse automáticamente. Revisá el código antes de autorizarlo. Podés usar la app sin activar esta función.</div>
+    <details ${ok ? '' : 'open'}><summary>1. Preparar el archivo en Drive</summary>
+    <p>Acá se guardan los pagos detectados. Mantené el archivo y el proyecto de Google privados.</p>
+    ${ok ? '<p class="ok">✓ Archivo disponible en tu Drive</p>' : drive.estado === 'ok' ? '<button class="guiaAccion primary" onclick="this.disabled=true;crearBuzon().finally(()=>this.disabled=false)">Crear en mi Drive</button>' : '<p>Conectá la cuenta donde recibís los avisos de compra. Después tocá «Crear en mi Drive».</p><button class="guiaAccion primary" onclick="conectarDesdeGuia(\'pagos\')">Conectar Google Drive</button>'}</details>
+    <details ${ok && !buzon.actualizado ? 'open' : ''}><summary>2. Copiar el programa a Google</summary>
+    <ol><li>Tocá este botón. Si el navegador pregunta, permití copiar.<br><button ${ok ? '' : 'disabled'} onclick="copiarLector('gs')">Copiar el programa</button></li>
+    <li>Abrí <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">un proyecto nuevo de Apps Script</a>. Si ya lo instalaste, abrí <a href="https://script.google.com/home" target="_blank" rel="noopener">tu proyecto existente</a> para evitar dos lectores.</li>
+    <li>Tocá el título del proyecto y poné «Mis pagos». En el editor abrí el archivo que termina en <b>.gs</b>. En un proyecto nuevo, seleccioná el código de ejemplo y reemplazalo pegando lo copiado con Ctrl + V o ⌘ + V.</li><li>Guardá con el ícono de disquete. Dejá el editor abierto.</li></ol></details>
+    <details><summary>3. Copiar la lista de permisos</summary>
+    <ol><li>En Apps Script, tocá el engranaje de la izquierda. En Configuración del proyecto, marcá la opción para mostrar el archivo de manifiesto <b>appsscript.json</b> en el editor.</li>
+    <li>Volvé acá y copiá la lista.<br><button ${ok ? '' : 'disabled'} onclick="copiarLector('json')">Copiar los permisos</button></li>
+    <li>En Google, volvé a Editor (ícono &lt; &gt;). Abrí <b>appsscript.json</b>, seleccioná todo su contenido, pegá la lista y guardá. El programa del paso 2 queda en su archivo .gs.</li></ol></details>
+    <details><summary>4. Obtener tu clave de Mercado Pago</summary>
+    <ol><li>Entrá en <a href="https://www.mercadopago.com.ar/developers/panel/app" target="_blank" rel="noopener">Tus integraciones</a> con la cuenta de Mercado Pago que usás para pagar.</li>
+    <li>Elegí tu aplicación o tocá <b>Crear aplicación</b>. Poné un nombre que reconozcas y completá los datos que Mercado Pago solicite. Si no tenés acceso a las credenciales, consultá con su soporte.</li>
+    <li>Dentro de la aplicación, buscá <b>Credenciales de producción</b>. Si te pide activarlas, seguí las indicaciones de Mercado Pago.</li>
+    <li>Buscá <b>Access Token</b> y tocá copiar. La clave pública (Public Key) y las credenciales de prueba no sirven para leer tus operaciones reales.</li></ol>
+    <p class="bad">Esta clave da acceso a tu cuenta. No la compartas por chat, en capturas ni en esta página. Si se expone, renovala en Mercado Pago.</p></details>
+    <details><summary>5. Guardar la clave en tu proyecto</summary>
+    <ol><li>En el engranaje de Apps Script, bajá hasta <b>Propiedades de la secuencia de comandos</b>.</li><li>Tocá Agregar propiedad. En el campo de nombre escribí <b>MP_TOKEN</b> en mayúsculas y con el guion bajo.</li><li>En Valor pegá el Access Token sin comillas. Guardá las propiedades. Si ya existe MP_TOKEN, editá su valor. Nunca pegues la clave en el código.</li></ol></details>
+    <details><summary>6. Probar sin guardar movimientos</summary>
+    <ol><li>Volvé al editor y abrí el archivo .gs. Arriba, junto a Ejecutar, abrí la lista de funciones y elegí <b>probar</b>. Tocá ▶ Ejecutar.</li>
+    <li>Elegí tu cuenta y revisá los permisos. Si aparece una advertencia de aplicación sin verificar, comprobá el proyecto y el código. Si tenés dudas, cancelá.</li>
+    <li>En el Registro de ejecución de abajo, buscá «MERCADO PAGO». La prueba consulta los últimos 30 días. Verificá los resultados antes de activar. Puede haber pagos que Mercado Pago no permita consultar.</li></ol></details>
+    <details><summary>7. Activar y verificar la lectura</summary>
+    <ol><li>En la misma lista elegí <b>activar</b> y tocá Ejecutar una vez.</li><li>Esperá el mensaje «Listo: busca tus pagos cada 15 minutos». Ya podés cerrar el editor.</li><li>Volvé a la app, sincronizá Drive y revisá los pagos detectados. Compará los importes con tu actividad de Mercado Pago.</li></ol>
+    <p>Para detener la lectura, ejecutá <b>desactivar</b> en ese proyecto. Esto detiene las próximas lecturas y conserva los datos ya guardados.</p></details>
+    <details><summary>¿Falta un pago o aparece un error?</summary>
+    <p><b>Botones deshabilitados.</b> Completá el paso 1. Si cambiaste de cuenta, verificá el correo conectado.</p>
+    <p><b>Falta MP_TOKEN o error 401.</b> Revisá los pasos 4 y 5 y ejecutá probar otra vez.</p>
+    <p><b>Compra prepaga faltante.</b> Con el lector actualizado, guardá el número de operación como otra propiedad llamada <b>MP_OPERACION</b>. Ejecutá <b>recuperarPrepaga</b> una vez. Se importa solo si se puede verificar.</p>
+    <p><b>Avisos de BBVA.</b> En banca online, entrá a Mis gestiones → Mensajes y alertas → Notificación de consumos con tarjetas. Activá los avisos por correo para cada tarjeta en el Gmail que elegiste.</p></details>
+    <div class="toolbar"><button onclick="document.getElementById('conpag').remove();abrirGuia()">Ayuda</button><span class="sp"></span><button class="primary" onclick="document.getElementById('conpag').remove()">Cerrar</button></div></div>`;
   document.body.appendChild(bg);
 }
 // Cardholder names as the statements print them, to tell the user's purchases from the additional cards'
@@ -2525,7 +2558,7 @@ function probar() {
     var r = pagosMercadoPago(token, 30);
     console.log('MERCADO PAGO: ' + r.leidos + ' operaciones en 30 días, ' + r.pagos.length + ' son pagos tuyos.');
     r.pagos.slice(0, 15).forEach(function (p) { console.log('  ' + resumen(p)); });
-    if (!r.pagos.length) console.log('  No aparecieron compras tuyas: avisale a Claude con esta línea. ' + JSON.stringify(r.tipos));
+    if (!r.pagos.length) console.log('  No aparecieron compras tuyas: revisá las operaciones disponibles en tu cuenta. ' + JSON.stringify(r.tipos));
   } catch (e) { console.log('MERCADO PAGO: ' + e.message); }
   try {
     var m = pagosDeMails({}, 30);
@@ -5163,6 +5196,7 @@ function abrirConfig() {
   bg.onclick = e => { if (e.target === bg) cerrarConfig(); };
   bg.innerHTML = `<div class="modal">
     <h3>Configuración</h3><div class="muted">Los cambios se guardan solos en este navegador.</div>
+    <button class="guiaAccion" onclick="cerrarConfig();abrirGuia()">Ayuda · Google Drive y Mercado Pago</button>
     <h4>Yo soy</h4>
     <select onchange="state.principal=this.value;save();render()">${opts(state.principal)}</select>
     <span class="muted"> · Los impuestos de la tarjeta se asignan a esta persona por defecto.</span>
@@ -5246,24 +5280,58 @@ async function resetTodo() {
 }
 // First visit (nothing loaded, the starting person untouched): ask the name, or offer to bring the data from Drive.
 function esNuevo() { return !hayDatos() && state.personas.length === 1 && state.personas[0].nombre === 'Yo'; }
+async function conectarDesdeGuia(destino) {
+  document.getElementById('bienv')?.remove();
+  document.getElementById('guia')?.remove();
+  document.getElementById('conpag')?.remove();
+  await conectarDrive();
+  if (document.querySelector('.modal-bg')) return;
+  if (esNuevo()) bienvenida();
+  else if (destino === 'pagos') abrirConexion();
+  else abrirGuia();
+}
 function bienvenida() {
-  if (!esNuevo() || drive.estado === 'auth' || document.getElementById('bienv')) return;   // 'auth': the data is about to come from Drive
-  const traer = driveOnline && drive.estado === 'none';
+  if (!esNuevo() || drive.estado === 'auth' || document.getElementById('bienv')) return;
   const bg = document.createElement('div'); bg.className = 'modal-bg'; bg.id = 'bienv';
-  bg.innerHTML = `<div class="modal" style="max-width:460px">
-    <h3>¡Hola! ¿Cómo te llamás?</h3>
-    <p class="muted" style="font-size:13px">Así separo tus gastos de los de las demás personas de la tarjeta. Después podés sumar a otros desde Configuración.</p>
-    <form data-enter onsubmit="event.preventDefault();guardarNombre()"><input type="text" id="bvNombre" placeholder="Tu nombre" autocomplete="given-name" style="width:100%"></form>
-    ${traer ? `<p class="muted" style="font-size:13px;margin:14px 0 0">¿Ya usás esta página en otro dispositivo? Conectá Google Drive y traigo tus datos.</p>` : ''}
-    <div class="toolbar" style="margin:16px 0 0;flex-wrap:wrap">${traer ? `<button onclick="document.getElementById('bienv').remove();conectarDrive()">${ic('cloud')}Traer de Drive</button>` : ''}<span class="sp"></span><button class="primary" onclick="guardarNombre()">Empezar</button></div></div>`;
+  bg.innerHTML = `<div class="modal" role="dialog" aria-labelledby="hola">
+    <div class="guiaPaso">Mis gastos · Primeros pasos</div>
+    <h3 id="hola">¡Te damos la bienvenida!</h3>
+    <p>Organizá tus gastos, compartí compras y mirá cuánto te queda cada mes.</p>
+    ${drive.estado === 'ok' ? '<p class="ok">✓ Google Drive conectado</p>' : driveOnline ? `<button class="primary guiaAccion" onclick="conectarDesdeGuia('inicio')">${ic('cloud')} Continuar con Google Drive</button>
+    <p class="muted">Elegí tu cuenta para sincronizar. Si ya usabas la app, hacé esto primero para recuperar tus datos.</p>` : ''}
+    <form style="display:block" onsubmit="event.preventDefault();guardarNombre()">
+    <label for="bvNombre">¿Cómo te llamás?</label>
+    <input type="text" id="bvNombre" placeholder="Tu nombre" autocomplete="given-name" style="width:100%;margin-top:6px" required>
+    <button class="guiaAccion ${drive.estado === 'ok' ? 'primary' : ''}" type="submit">${drive.estado === 'ok' ? 'Empezar' : 'Empezar sin conectar Google'}</button></form>
+    <p class="muted">La app guarda una copia en este navegador. Si compartís el equipo, usá tu propio perfil del navegador.</p></div>`;
   document.body.appendChild(bg);
-  setTimeout(() => document.getElementById('bvNombre')?.focus(), 50);
+}
+function abrirGuia() {
+  document.getElementById('guia')?.remove();
+  const bg = document.createElement('div'); bg.className = 'modal-bg'; bg.id = 'guia';
+  const conectado = drive.estado === 'ok';
+  bg.innerHTML = `<div class="modal" role="dialog" aria-labelledby="tituloGuia">
+    <div class="guiaPaso">Ayuda y primeros pasos</div>
+    <h3 id="tituloGuia">Hola, ${esc(nombre(state.principal))}</h3>
+    <p>Elegí por dónde empezar. Podés volver desde <b>⋯ → Ayuda y primeros pasos</b>.</p>
+    <details open><summary>1. Guardar mis datos en Google Drive</summary>
+    ${conectado ? '<p class="ok">✓ Drive conectado · ' + esc(drive.email || 'Cuenta de Google') + '</p>' : `<ol><li>Tocá el botón de abajo. Se abre una ventana de Google.</li><li>Elegí tu cuenta personal y revisá el permiso para administrar los archivos que la app crea o abre en Drive.</li><li>Si estás de acuerdo, permití el acceso. Al volver, verificá que la nube tenga un punto verde.</li></ol>
+    <button class="primary guiaAccion" onclick="conectarDesdeGuia('inicio')">Conectar Google Drive</button>`}
+    <p class="muted">En otro dispositivo, elegí la misma cuenta antes de cargar datos. Si Google dice «Acceso bloqueado», consultá al administrador de la app para que revise si tu correo está habilitado.</p></details>
+    <details><summary>2. Cargar mi primer resumen</summary><ol><li>Descargá el PDF original del banco para Visa o Mastercard.</li><li>Elegí el archivo con el botón de abajo o con la flecha hacia arriba de la pantalla principal.</li><li>En Tarjetas, revisá el mes de vencimiento y los importes. Tocá una compra para repartirla. Agregá personas desde ⋯ → Configuración.</li></ol>
+    <button class="guiaAccion" onclick="document.getElementById('guia').remove();document.getElementById('file').click()">Elegir PDF</button></details>
+    <details><summary>3. Registrar ingresos y ahorro</summary><p>Abrí Finanzas, elegí el mes y entrá en Mensual. En Ingresos y ahorro, tocá Editar para agregar conceptos. Anotá lo que cobraste y lo que separaste para ahorrar. En Inicio vas a ver el saldo libre.</p></details>
+    <details open><summary>4. Detectar pagos automáticamente</summary>
+    <p>Opcional. Prepará una computadora y abrí tu cuenta de Google y tu cuenta de Mercado Pago.</p>
+    <button class="guiaAccion" onclick="document.getElementById('guia').remove();abrirConexion()">Configurar Mercado Pago y Gmail</button></details>
+    <button class="primary guiaAccion" onclick="document.getElementById('guia').remove()">Volver a la app</button></div>`;
+  document.body.appendChild(bg);
 }
 function guardarNombre() {
   const n = document.getElementById('bvNombre').value.trim();
   if (!n) { toast('Escribí tu nombre.'); return; }
   state.personas[0].nombre = n; save();
-  document.getElementById('bienv')?.remove(); render();
+  document.getElementById('bienv')?.remove(); render(); abrirGuia();
 }
 function descargar(blob, name) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
