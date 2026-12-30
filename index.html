@@ -1433,6 +1433,26 @@ function selQuien(c, cls = '') {
     <option value="${NO_CONTAR}" ${c.asig === NO_CONTAR ? 'selected' : ''}>No sumar a nadie</option>
     ${personasOrden().filter(p => p.id !== state.principal).map(p => `<option value="m|${p.id}" ${mitad === p.id ? 'selected' : ''}>Mitad con ${esc(p.nombre)}</option>`).join('')}</select>`;
 }
+function ayudaAviso(c) {
+  if ((c.sit !== 'revisar' && c.comercio) || !/^mail-[a-f0-9]+$/i.test(c.id)) return '';
+  const cuenta = drive.email ? '?authuser=' + encodeURIComponent(drive.email) : '';
+  const dia = Date.parse(c.ts || c.fecha);
+  if (!Number.isFinite(dia)) return '';
+  const fecha = n => new Date(dia + n * 86400000).toISOString().slice(0,10).replace(/-/g,'/');
+  const de = ({bbva:'bbva',mp:'mercadopago',modo:'modo'})[c.fuente] || '';
+  const q = 'in:anywhere ' + (de ? 'from:' + de + ' ' : '') + 'after:' + fecha(-1) + ' before:' + fecha(2);
+  return `<div style="padding:8px 0">
+    ${c.fuente === 'bbva' && !c.comercio && !c.ult4 ? '<p class="mmeta">Sin comercio ni últimos dígitos. Podría ser una promoción. Verificá el movimiento en BBVA antes de asignarlo.</p>' : ''}
+    <a href="https://mail.google.com/mail/${cuenta}#all/${c.id.slice(5)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent);text-decoration:underline">Ver correo en Gmail</a>
+    <details style="margin-top:10px"><summary>¿No abre el correo?</summary>
+    <p class="mmeta">En la app de Gmail, elegí la cuenta que recibe los avisos y pegá esta búsqueda.</p>
+    <code style="display:block;overflow-wrap:anywhere;user-select:all">${esc(q)}</code>
+    <button class="small" onclick="copiarBusquedaAviso(this)">Copiar búsqueda</button></details></div>`;
+}
+async function copiarBusquedaAviso(btn) {
+  try { await navigator.clipboard.writeText(btn.previousElementSibling.textContent); toast('Búsqueda copiada para Gmail'); }
+  catch { toast('Mantené apretado el texto de la búsqueda para copiarlo.'); }
+}
 function filaPago(c) {
   const id = esc(c.id), quien = selQuien(c);
   const cat = `<select class="cat ${c.cat ? '' : 'sincat'}" aria-label="Categoría" onchange="catPago('${id}',this.value)">${opcionesCat(c.cat)}</select>`;
@@ -1456,7 +1476,7 @@ function filaPago(c) {
   const monto = c.moneda === 'USD' ? `U$S ${fmt.format(c.monto)}` : $(c.monto);
   return `<div class="mov"><div class="mtop"><span class="mdesc">${esc(c.comercio || 'Pago sin nombre')}</span><b class="mamt">${monto}</b></div>
     <div class="mmeta">${[fechaCorta(c.fecha), c.por === 'falta' ? esc(partesDet(c).map(q => nombre(q.de)).join(' y ')) : '', [c.fuente, ...(c.fuentes || [])].map(f => esc(FUENTES[f] || f)).join(' + '), con, c.ult4 ? 'terminada en ' + esc(c.ult4) : '', c.cuotas > 1 ? `${c.cuotas} cuotas de ${c.moneda === 'USD' ? monedaProx(0,c.montoCuota) : $(c.montoCuota)}` : ''].filter(Boolean).join(' · ')}</div>${extra}
-    ${(c.sit === 'revisar' || !c.comercio) && /^mail-[a-f0-9]+$/i.test(c.id) ? `<a href="https://mail.google.com/mail/u/${drive.email ? encodeURIComponent(drive.email) : '0'}/#all/${c.id.slice(5)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;color:var(--accent);padding:10px 0;text-decoration:underline">Ver correo en Gmail</a>` : ''}
+    ${ayudaAviso(c)}
     ${c.nota ? `<div class="nota" role="button" tabindex="0" title="Editar la nota" onclick="abrirNotaPago('${id}')">📝 ${esc(c.nota)}</div>` : ''}
     ${['cuenta', 'transferencia'].includes(c.sit) ? `<div class="msel">${selectFila(c)}</div>` : ''}
     <div class="msel">${editable ? quien + cat : ''}${editable && !c.nota ? `<button class="small ghost lnotabtn" title="Anotar qué es" aria-label="Anotar qué es" onclick="abrirNotaPago('${id}')">${ic('note')}</button>` : ''}${acc}</div></div>`;
@@ -2951,6 +2971,7 @@ function leerMail(de, asunto, texto, ms) {
   if (!am) return null;
   var monto = parseFloat(am[2].replace(/\./g, '').replace(',', '.'));
   if (!(monto > 0)) return null;
+  if (fuente === 'bbva' && /tope (?:de |del )?(?:reintegro|devoluci[oó]n|descuento)|hasta (?:un )?\d+\s*% (?:off|de descuento)|si pagaste con|promoci[oó]n|promos? para vos/i.test(asunto + ' ' + v.slice(0, am.index))) return null;
   var com = v.slice(0, 260).match(/(?:\ben|\ba)\s+((?!cuotas?\b|\d+ cuotas|tu\b|un\b|una\b|la\b tarjeta|trav[eé]s)[A-ZÁÉÍÓÚÑ0-9][^.,$\n|]{1,45}?)(?=\s+(?:por|con|el|en|de \$|usando|desde|a las)\b|[.,$|]|$)/);
   var cu = v.match(/(\d{1,2})\s*(?:cuotas|x\b)|\ben (\d{1,2}) pagos/i), cuotas = cu ? parseInt(cu[1] || cu[2], 10) : 1;
   var marca = /mastercard/i.test(v) ? 'Mastercard' : /\bvisa\b/i.test(v) ? 'Visa' : '';
