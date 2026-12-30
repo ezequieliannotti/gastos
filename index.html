@@ -1443,8 +1443,8 @@ function ayudaAviso(c) {
   const q = 'in:anywhere ' + (de ? 'from:' + de + ' ' : '') + 'after:' + fecha(-1) + ' before:' + fecha(2);
   return `<div style="padding:8px 0">
     ${c.fuente === 'bbva' && !c.comercio && !c.ult4 ? '<p class="mmeta">Sin comercio ni últimos dígitos. Podría ser una promoción. Verificá el movimiento en BBVA antes de asignarlo.</p>' : ''}
-    <a href="https://mail.google.com/mail/${cuenta}#all/${c.id.slice(5)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent);text-decoration:underline">Ver correo en Gmail</a>
-    <details style="margin-top:10px"><summary>¿No abre el correo?</summary>
+    <a href="https://mail.google.com/mail/${cuenta}#all/${c.id.slice(5)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent);text-decoration:underline">Ver en Gmail web</a>
+    <details style="margin-top:10px"><summary>Buscar en la app de Gmail</summary>
     <p class="mmeta">En la app de Gmail, elegí la cuenta que recibe los avisos y pegá esta búsqueda.</p>
     <code style="display:block;overflow-wrap:anywhere;user-select:all">${esc(q)}</code>
     <button class="small" onclick="copiarBusquedaAviso(this)">Copiar búsqueda</button></details></div>`;
@@ -1453,6 +1453,15 @@ async function copiarBusquedaAviso(btn) {
   try { await navigator.clipboard.writeText(btn.previousElementSibling.textContent); toast('Búsqueda copiada para Gmail'); }
   catch { toast('Mantené apretado el texto de la búsqueda para copiarlo.'); }
 }
+async function borrarAvisoPago(id) {
+  const aviso = clasificarPagos().find(p => p.id === id && p.sit === 'revisar');
+  if (!aviso) return;
+  const importe = aviso.moneda === 'USD' ? 'USD ' + fmt.format(aviso.monto) : $(aviso.monto);
+  if (!await confirmar(`¿Borrar el aviso de ${importe}?\n${aviso.comercio || 'Pago sin nombre'} · ${fechaCorta(aviso.fecha)}\nSe quita de Para revisar. El correo y el resumen bancario quedan intactos. Podés recuperarlo en Directos → Cómo se suman y conexión → Descartados.`, 'Borrar aviso')) return;
+  if (!clasificarPagos().some(p => p.id === id && p.sit === 'revisar')) return;
+  ajustarPago(id, {no:true});
+  toast('Aviso eliminado de Para revisar.');
+}
 function filaPago(c) {
   const id = esc(c.id), quien = selQuien(c);
   const cat = `<select class="cat ${c.cat ? '' : 'sincat'}" aria-label="Categoría" onchange="catPago('${id}',this.value)">${opcionesCat(c.cat)}</select>`;
@@ -1460,11 +1469,11 @@ function filaPago(c) {
   let acc = '', extra = '';
   if (c.por === 'titular') {
     extra = `<div class="mmeta bad">${c.titularNombre ? `La tarjeta está a nombre de ${esc(c.titularNombre)}. ¿Quién es?` : 'El aviso no dice de quién es la tarjeta.'}${c.ult4 ? ' Te lo pregunto una vez por tarjeta.' : ''}</div>`;
-    acc = `<select aria-label="De quién es la tarjeta" onchange="deQuienEs('${id}',this.value)"><option value="">¿De quién es?</option>${personasOrden().map(p => `<option value="${p.id}">${esc(p.nombre)}${p.id === state.principal ? ' (yo)' : ''}</option>`).join('')}</select><button class="small ghost danger" onclick="ajustarPago('${id}',{no:true})">No contar</button>`;
+    acc = `<select aria-label="De quién es la tarjeta" onchange="deQuienEs('${id}',this.value)"><option value="">¿De quién es?</option>${personasOrden().map(p => `<option value="${p.id}">${esc(p.nombre)}${p.id === state.principal ? ' (yo)' : ''}</option>`).join('')}</select>`;
   } else if (c.sit === 'otra' || (c.sit === 'revisar' && c.por === 'medio')) acc = `<select aria-label="Con qué pagaste" onchange="medioPago('${id}',this.value)">${op('', c.sit === 'otra' ? 'Cambiar la tarjeta' : c.fuente === 'bbva' ? '¿Visa o Mastercard?' : '¿Con qué pagaste?')}${op('credito|Visa', 'Visa crédito')}${op('credito|Mastercard', 'Mastercard crédito')}${op('cuenta', 'Débito o dinero en cuenta')}${c.fuente === 'bbva' ? '' : op('otra', 'Otra tarjeta')}${op('no', 'No es un gasto')}</select>`;
   else if (c.sit === 'revisar') {
     extra = `<div class="mmeta bad">Tendría que estar en el resumen de ${mesNombre(c.mes)} y no lo encontré. ${esc(pistaFalta(c))}</div>`;
-    acc = `<button class="small" onclick="ajustarPago('${id}',{ya:true})">Ya está en el resumen</button><button class="small ghost danger" onclick="ajustarPago('${id}',{no:true})">Descartar</button>`;
+    acc = `<button class="small" onclick="ajustarPago('${id}',{ya:true})">Ya está en el resumen</button>`;
   } else if (c.sit === 'unido') {
     extra = `<div class="mmeta">${c.g ? `= ${esc(c.g.desc)}${c.g.cuota ? ' · ' + c.g.cuota : ''} · ${$(montoPesos(c.g, state.meses[c.mes]))} en ${mesCorto(c.mes)}${c.seguro ? '' : ' <span class="bad">· mismo monto y día, otro nombre</span>'}` : 'Marcado por vos'}</div>`;
     acc = `<button class="small ghost" onclick="separarPago('${id}')">No es el mismo</button>`;
@@ -1479,7 +1488,8 @@ function filaPago(c) {
     ${ayudaAviso(c)}
     ${c.nota ? `<div class="nota" role="button" tabindex="0" title="Editar la nota" onclick="abrirNotaPago('${id}')">📝 ${esc(c.nota)}</div>` : ''}
     ${['cuenta', 'transferencia'].includes(c.sit) ? `<div class="msel">${selectFila(c)}</div>` : ''}
-    <div class="msel">${editable ? quien + cat : ''}${editable && !c.nota ? `<button class="small ghost lnotabtn" title="Anotar qué es" aria-label="Anotar qué es" onclick="abrirNotaPago('${id}')">${ic('note')}</button>` : ''}${acc}</div></div>`;
+    <div class="msel">${editable ? quien + cat : ''}${editable && !c.nota ? `<button class="small ghost lnotabtn" title="Anotar qué es" aria-label="Anotar qué es" onclick="abrirNotaPago('${id}')">${ic('note')}</button>` : ''}${acc}</div>
+    ${c.sit === 'revisar' ? `<button class="small ghost danger" style="margin-top:8px;min-height:44px" onclick="borrarAvisoPago('${id}')">Borrar aviso</button>` : ''}</div>`;
 }
 // ----- Próximos meses and Gastos directos: totals on top, one list with filters below (like Movimientos) -----
 const plegable = (t, titulo, cuerpo, cls = 'card') => `<details class="${cls} pleg" ${(ui.proxAb || {})[t] ? 'open' : ''} ontoggle="(ui.proxAb=ui.proxAb||{})[this.dataset.t]=this.open" data-t="${esc(t)}"><summary>${titulo}</summary>${cuerpo}</details>`;
