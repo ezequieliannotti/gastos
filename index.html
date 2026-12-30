@@ -1456,6 +1456,7 @@ function filaPago(c) {
   const monto = c.moneda === 'USD' ? `U$S ${fmt.format(c.monto)}` : $(c.monto);
   return `<div class="mov"><div class="mtop"><span class="mdesc">${esc(c.comercio || 'Pago sin nombre')}</span><b class="mamt">${monto}</b></div>
     <div class="mmeta">${[fechaCorta(c.fecha), c.por === 'falta' ? esc(partesDet(c).map(q => nombre(q.de)).join(' y ')) : '', [c.fuente, ...(c.fuentes || [])].map(f => esc(FUENTES[f] || f)).join(' + '), con, c.ult4 ? 'terminada en ' + esc(c.ult4) : '', c.cuotas > 1 ? `${c.cuotas} cuotas de ${c.moneda === 'USD' ? monedaProx(0,c.montoCuota) : $(c.montoCuota)}` : ''].filter(Boolean).join(' · ')}</div>${extra}
+    ${(c.sit === 'revisar' || !c.comercio) && /^mail-[a-f0-9]+$/i.test(c.id) ? `<a href="https://mail.google.com/mail/u/${drive.email ? encodeURIComponent(drive.email) : '0'}/#all/${c.id.slice(5)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;color:var(--accent);padding:10px 0;text-decoration:underline">Ver correo en Gmail</a>` : ''}
     ${c.nota ? `<div class="nota" role="button" tabindex="0" title="Editar la nota" onclick="abrirNotaPago('${id}')">📝 ${esc(c.nota)}</div>` : ''}
     ${['cuenta', 'transferencia'].includes(c.sit) ? `<div class="msel">${selectFila(c)}</div>` : ''}
     <div class="msel">${editable ? quien + cat : ''}${editable && !c.nota ? `<button class="small ghost lnotabtn" title="Anotar qué es" aria-label="Anotar qué es" onclick="abrirNotaPago('${id}')">${ic('note')}</button>` : ''}${acc}</div></div>`;
