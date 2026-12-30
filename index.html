@@ -2127,7 +2127,8 @@ function proyectarMes(k) {
   }
   for (const t of ['ingreso', 'gasto', 'ahorro']) r[t].total = r[t].real + r[t].est;
   r.anterior = saldoAnterior(k);
-  r.libre = r.anterior + r.ingreso.total - r.gasto.total - r.ahorro.total;
+  r.ajuste = ajusteLibre(k);
+  r.libre = r.ajuste + r.anterior + r.ingreso.total - r.gasto.total - r.ahorro.total;
   r.hayEst = r.items.some(x => x.est);
   return r;
 }
@@ -2163,13 +2164,13 @@ function saldoConPorcentaje(libre, ingreso, anterior) {
 function renderInicio() {
   const k = mesActual(), hoy = mesHoy(), t = totalesPresu(k), a = totalesPresu(mesAntes(k)), p = proyectarMes(k), pen = pendientes(), mesN = mesPalabra(k), contra = mesPalabra(mesAntes(k));
   if (!hayDatos() && !buzon.pagos.length) return estadoVacio('Empezá con tu último resumen', 'Subí el PDF de la Visa o la Mastercard y te muestro cuánto gastaste, cuánto te deben y qué se viene.') + botonResumenMP();
-  const falta = !t.ingreso && k >= hoy, usa = falta && p.ingreso.est > 0;   // with no income written yet the subtraction would say nothing
+  const falta = !t.ingreso && k >= hoy, usa = falta && !t.ajuste && p.ingreso.est > 0;   // with no income written yet the subtraction would say nothing
   const gastado = usa ? p.gasto.total : t.gasto, ahorro = usa ? p.ahorro.total : t.ahorro, ingreso = usa ? p.ingreso.total : t.ingreso, libre = usa ? p.libre : t.queda;
   const proyLinea = !usa && p.hayEst && Math.abs(p.libre - t.queda) > 0.5 ? `<div class="estima">${ic('clock')}<span>${k > hoy ? 'Con lo que se repite' : 'Al cierre'} te quedarían unos <b>${conSigno(p.libre)}</b></span></div>` : '';
-  let h = lider(`${libre < 0 ? 'Déficit' : 'Saldo libre'} de ${mesN}${usa ? ' <span class="tag est">estimado</span>' : ''}`, (usa ? '≈ ' : '') + saldoConPorcentaje(libre, ingreso + t.anterior, t.anterior), t.anterior ? NOTA_CUENTA : falta
+  let h = lider(`${libre < 0 ? 'Déficit' : 'Saldo libre'} de ${mesN}${usa ? ' <span class="tag est">estimado</span>' : ''}`, (usa ? '≈ ' : '') + saldoConPorcentaje(libre, ingreso + t.anterior + t.ajuste, t.anterior || t.ajuste), t.anterior || t.ajuste ? NOTA_CUENTA : falta
     ? (usa ? `Todavía no cargaste los ingresos de ${mesN}: uso una estimación. ` : `Todavía no cargaste los ingresos de ${mesN}, por eso da negativo. `) + `<button class="txt" onclick="ui.presuMes='${k}';ui.presuModo='mes';irA('presu')">Cargar ingresos</button>`
     : 'Es una cuenta: ingresos menos gastos y ahorro. No es el saldo de tu banco.', libre < 0 ? 'c-gas' : 'saldoLibre', proyLinea);
-  h += detallePase(k,false);
+  h += (usa ? "" : controlSaldo(k)) + detallePase(k,false);
   const pc = ingreso > 0 ? gastado / ingreso * 100 : null;
   h += `<div class="hero">
     <div class="stat"><div class="lbl">Ingresos</div><div class="val c-ing">${$0(ingreso)}</div><div class="hint">${usa ? 'estimado' : variacion(ingreso, a.ingreso, 'bien', contra) || 'sin mes anterior'}</div></div>
@@ -2204,7 +2205,7 @@ function dibujarInicio() {
   grafico('chIni', 'bar', ks.map(mesCorto), [{ label: 'Ingresos', data: ts.map(t => t.ingreso), color: '--m-ing' }, { label: 'Gastos', data: ts.map(t => t.gasto), color: '--m-gas' }, ...(ts.some(t => t.ahorro) ? [{ label: 'Ahorro', data: ts.map(t => t.ahorro), color: '--m-aho' }] : [])], {
     ancho: 22,
     globo: { label: c => ` ${c.dataset.label}: ${conSigno(c.parsed.y)}  ·  ${porcentajeMes(c.dataIndex, c.parsed.y)}` },
-    pie: i => `Saldo libre: ${conSigno(ts[i].queda)}  ·  ${ts[i].anterior ? "incluye saldo anterior" : porcentajeMes(i, ts[i].queda)}`
+    pie: i => `Saldo libre: ${conSigno(ts[i].queda)}  ·  ${ts[i].ajuste ? "incluye ajuste" : ts[i].anterior ? "incluye saldo anterior" : porcentajeMes(i, ts[i].queda)}`
   });
 }
 
@@ -2417,9 +2418,9 @@ function filaMensual(k, f) {
 function renderMensual() {
   const k = mesActual(), t = totalesPresu(k), kA = mesAntes(k), a = totalesPresu(kA), mesN = mesPalabra(k), p = proyectarMes(k);
   const colorSaldo = t.queda < 0 ? 'c-gas' : 'saldoLibre';
-  let h = lider(`${t.queda < 0 ? 'Déficit' : 'Saldo libre'} de ${mesN}`, saldoConPorcentaje(t.queda, t.ingreso+t.anterior, t.anterior), t.ingreso || t.anterior ? NOTA_CUENTA : t.hay ? 'Todavía no hay ingresos cargados en este mes.' : 'Todavía no hay nada cargado en este mes.', colorSaldo,
+  let h = lider(`${t.queda < 0 ? 'Déficit' : 'Saldo libre'} de ${mesN}`, saldoConPorcentaje(t.queda, t.ingreso+t.anterior+t.ajuste, t.anterior || t.ajuste), t.ingreso || t.anterior || t.ajuste ? NOTA_CUENTA : t.hay ? 'Todavía no hay ingresos cargados en este mes.' : 'Todavía no hay nada cargado en este mes.', colorSaldo,
     p.hayEst && k >= mesHoy() ? `<div class="estima">${ic('clock')}<span>Con lo que falta cargar quedarían <b>≈ ${conSigno(p.libre)}</b> <button class="txt" style="color:inherit;text-decoration:underline" onclick="ui.presuModo='proy';render()">Ver por qué</button></span></div>` : '');
-  h += detallePase(k,true);
+  h += controlSaldo(k) + detallePase(k,true);
   h += `<div class="hero"><div class="stat"><div class="lbl">Ingresos</div><div class="val c-ing">${$0(t.ingreso)}</div><div class="hint">${variacion(t.ingreso, a.ingreso, 'bien', mesPalabra(kA))}</div></div>
     <div class="stat"><div class="lbl">Gastos</div><div class="val c-gas">${$0(t.gasto)}</div><div class="hint">${t.ingreso ? (t.gasto / t.ingreso * 100).toFixed(0) + '% de lo que entró' : variacion(t.gasto, a.gasto, 'mal', mesPalabra(kA))}</div></div>
     <div class="stat"><div class="lbl">Ahorro e inversión</div><div class="val c-aho">${$0(t.ahorro)}</div><div class="hint">${t.ingreso && t.ahorro ? txtPct(t.ahorro / t.ingreso * 100) + ' de lo que entró' : variacion(t.ahorro, a.ahorro, 'bien', mesPalabra(kA))}</div></div>
@@ -2442,7 +2443,7 @@ function renderMensual() {
       ${grupo('tj', 'Tarjetas de crédito, mi parte', tj, 'c-gas', true)}${grupo('dir', 'QR, transferencias y peajes', dir, 'c-gas', true)}${grupo('fij', 'Gastos fijos', fijos, 'c-gas', true, mas('gasto', 'Agregar gasto fijo', true))}${grupo('var', 'Gastos del mes', delMes, 'c-gas', true, mas('gasto', 'Agregar gasto del mes'))}
       <div class="toolbar" style="margin:12px 0 0"><button class="small" onclick="copiarMesAnterior('${k}')">${ic('copy')}Copiar lo que falte de ${mesPalabra(kA)}</button></div></div></div>`;
   const cats = listaCats(gastoPorCategoria(k)), ingX = ing.map(f => ({ n: f.nombre, v: valorPresu(k, f), partes: [{ v: valorPresu(k, f), c: '--m-ing' }] })).filter(x => x.v).sort((x, y) => y.v - x.v);
-  h += `<div class="rail">${t.ingreso ? `<div class="card"><h2>${t.anterior?'Uso del disponible':'A dónde va lo que entra'}</h2>${barraSeg([{ t: 'Gastos', v: t.gasto, c: '--m-gas' }, { t: 'Ahorro', v: t.ahorro, c: '--m-aho' }, { t: t.queda >= 0 ? 'Saldo libre' : 'Te pasaste', v: Math.abs(t.queda), c: t.queda >= 0 ? '--m-ing' : '--m-est' }], '', t.ingreso+t.anterior)}</div>` : ''}
+  h += `<div class="rail">${t.ingreso ? `<div class="card"><h2>${t.anterior || t.ajuste?'Uso del disponible':'A dónde va lo que entra'}</h2>${barraSeg([{ t: 'Gastos', v: t.gasto, c: '--m-gas' }, { t: 'Ahorro', v: t.ahorro, c: '--m-aho' }, { t: t.queda >= 0 ? 'Saldo libre' : 'Te pasaste', v: Math.abs(t.queda), c: t.queda >= 0 ? '--m-ing' : '--m-est' }], '', t.ingreso+t.anterior+t.ajuste)}</div>` : ''}
     ${ingX.length > 1 ? `<div class="card"><h2>De dónde viene</h2>${barras(ingX, { max: 8 })}</div>` : ''}${cats.length ? `<div class="card"><h2>Gastos por categoría <span class="sub">los conceptos sin categoría van con su nombre</span></h2>${barras(cats.map(c => ({ ...c, partes: [{ v: c.v, c: '--m-gas' }] })), { max: 8, campo: 'finCats' })}</div>` : ''}</div></div>`;
   return h;
 }
@@ -2483,6 +2484,7 @@ function renderComparativa() {
     return pase && i && q[i-1] !== null ? v - pase.monto + (pase.real - q[i-1]) : v;
   });
   const ac = netos.map(v => v === null ? null : acc += v), sigC = v => v === null ? nada : celu ? `<span class="${v < 0 ? 'c-gas' : 'c-ing'}">${(v < 0 ? '−' : '') + fmt0.format(Math.abs(Math.round(v)))}</span>` : sig(v);
+  if(ks.some(k=>tots[k].ajuste)) h += `<tr class="sub"><td class="concepto">Ajuste del mes</td>${ks.map(k=>`<td class="n">${tots[k].ajuste ? num0(tots[k].ajuste) : nada}</td>`).join('')}${cola(ks.map(k=>tots[k].ajuste))}</tr>`;
   if(ks.some(k=>tots[k].anterior)) h += `<tr class="sub"><td class="concepto">Saldo anterior</td>${ks.map(k=>`<td class="n" style="color:var(--accent)">${tots[k].anterior ? num0(tots[k].anterior) : nada}</td>`).join('')}${verT?'<td></td><td></td>':''}</tr>`;
   h += `<tr class="queda"><td class="concepto">Saldo libre</td>${q.map(v => `<td class="n">${sigC(v)}</td>`).join('')}${cola(netos, sig)}</tr><tr class="sub"><td class="concepto">Acumulado</td>${ac.map(v => `<td class="n">${sigC(v)}</td>`).join('')}${verT ? '<td></td><td></td>' : ''}</tr></tbody></table></div>
     <p class="muted chico" style="margin:10px 0 0">${celu ? 'Tocá un monto para editarlo en ese mes. ' : ''}— es sin registrar; 0 es que anotaste cero. <span class="c-est">≈ naranja</span>: estimado hasta que subas el resumen. <span style="color:var(--accent)">Azul</span>: se completa solo.${celu ? '' : ' Pasá el mouse por una celda y tocá la esquina para dejarle una nota.'}</p>`;
@@ -2494,7 +2496,7 @@ function renderProyeccion() {
   const hoy = mesHoy(), ps = [0, 1, 2].map(i => proyectarMes(sumarMes(hoy, i)));
   const lin = (t, x, c, menos) => `<div class="lrow"><span><i style="--c:var(${c})"></i>${t}</span><span>${x.total ? (menos ? '−' : '') + $0(x.total) : $0(0)}${x.est ? ` <span class="tag est" title="${esc($0(x.real))} registrado y ${esc($0(x.est))} estimado">${x.real ? $0(x.est) + ' ' : ''}estimado</span>` : ''}</span></div>`;
   let h = lider('Saldo libre estimado para fin de ' + mesPalabra(hoy), '≈ ' + conSigno(ps[0].libre), 'Lo registrado más lo que falta y se viene repitiendo.', ps[0].libre < 0 ? 'c-gas' : '');
-  h += `<div class="meses3">${ps.map((p, i) => `<div class="mesproy"><h3>${mesNombre(p.k)}${i ? '' : ' <span class="tag">en curso</span>'}</h3><div class="libre ${p.libre < 0 ? 'c-gas' : ''}">≈ ${conSigno(p.libre)}</div><div class="flujo">${p.anterior ? lin('Saldo anterior',{total:p.anterior},'--accent') : ''}${lin('Ingresos', p.ingreso, '--m-ing')}${lin('Gastos', p.gasto, '--m-gas', true)}${lin('Ahorro cargado', p.ahorro, '--m-aho', true)}</div>
+  h += `<div class="meses3">${ps.map((p, i) => `<div class="mesproy"><h3>${mesNombre(p.k)}${i ? '' : ' <span class="tag">en curso</span>'}</h3><div class="libre ${p.libre < 0 ? 'c-gas' : ''}">≈ ${conSigno(p.libre)}</div><div class="flujo">${p.ajuste ? lin('Ajuste del mes',{total:p.ajuste},'--accent') : ''}${p.anterior ? lin('Saldo anterior',{total:p.anterior},'--accent') : ''}${lin('Ingresos', p.ingreso, '--m-ing')}${lin('Gastos', p.gasto, '--m-gas', true)}${lin('Ahorro cargado', p.ahorro, '--m-aho', true)}</div>
       ${p.gasto.est ? `<div class="mmeta">Gastos registrados ${$0(p.gasto.real)} · Estimados ${$0(p.gasto.est)}</div>` : ''}
     ${plegable('proy' + p.k, 'De dónde sale', p.items.map(x => `<div class="lrow chico"><span class="lnom">${esc(x.f.nombre)}<div class="mmeta">${x.est ? `<span class="c-est">estimado</span> · ${esc(x.por)}` : 'registrado'}</div></span><span>${$0(x.real + x.est)}</span></div>`).join('') || '<p class="muted">Todavía no hay datos.</p>', 'subpleg')}</div>`).join('')}</div>
     <div class="dos">${cardCompromisos(state.principal) || '<div class="card"><p class="muted" style="margin:0">No tenés cuotas pendientes.</p></div>'}
@@ -3385,7 +3387,7 @@ function recuperarDescartada() {
   if (!confirm('Esto reemplaza los datos actuales por la copia que se descartó. Los actuales quedan guardados como descartados, por si te arrepentís. ¿Seguir?')) return;
   const actual = state; state = x.data; guardarDescartada(actual); save(); refrescarConfig(); toast('Copia recuperada ✓');
 }
-const hayDatos = () => Object.keys(state.presu?.pases || {}).length > 0 || !!state.pagosPDF?.length || (state.lotesUSD || []).length > 0 || Object.keys(state.meses).length > 0 || (state.viajes || []).length > 0 || Object.keys(state.presu?.valores || {}).length > 0;
+const hayDatos = () => Object.keys(state.presu?.ajustesSaldo || {}).length > 0 || Object.keys(state.presu?.pases || {}).length > 0 || !!state.pagosPDF?.length || (state.lotesUSD || []).length > 0 || Object.keys(state.meses).length > 0 || (state.viajes || []).length > 0 || Object.keys(state.presu?.valores || {}).length > 0;
 // The account just connected has no data file and this device already has data: never copy it there without asking.
 function preguntarCuentaNueva() {
   return new Promise(res => {
@@ -4618,6 +4620,51 @@ function filaDormida(f) {
   }
   return antes;   // a new row with nothing yet stays in sight
 }
+function ajusteLibre(k) { return state.presu.ajustesSaldo?.[k]?.monto || 0; }
+function controlSaldo(k) {
+  const a = state.presu.ajustesSaldo?.[k];
+  return `<div style="margin-bottom:8px;overflow-wrap:anywhere">
+    <button class="txt" style="color:var(--accent);min-height:44px" onclick="editarSaldoLibre('${k}')">Editar saldo libre</button>
+    ${a ? `<div class="muted">Ajuste del mes · ${a.monto>0?'+':''}${$(a.monto)}${a.nota?' · '+esc(a.nota):''}</div>` : ''}</div>`;
+}
+function editarSaldoLibre(k) {
+  const presu = state.presu, previo = presu.ajustesSaldo?.[k];
+  const actual = Math.round(totalesPresu(k).queda*100), base = actual - Math.round(ajusteLibre(k)*100);
+  const bg = document.createElement('div'); bg.className='modal-bg'; bg.id='editarLibre';
+  bg.innerHTML = `<form class="modal" style="display:block" role="dialog" aria-label="Editar saldo libre">
+    <div class="guiaPaso">${mesNombre(k)}</div><h3>Editar saldo libre</h3>
+    <p>Saldo sin ajuste · <b>${$(base/100)}</b></p>
+    <label>¿Cuánto te queda hoy? ($)<input name="saldo" style="width:100%" inputmode="decimal" required value="${fmt.format(actual/100)}"></label>
+    <div class="guiaNota" aria-live="polite"></div>
+    <label>Nota opcional<input name="nota" style="width:100%" maxlength="120" placeholder="Ej. Reintegro del supermercado" value="${esc(previo?.nota || '')}"></label>
+    <p class="muted">Ingresá el saldo total. Solo se guarda la diferencia. Los próximos gastos se siguen descontando. Si después registrás el reintegro por separado, revisá este ajuste.</p>
+    ${presu.pases?.[sumarMes(k,1)]?'<p class="muted">El traspaso ya guardado al mes siguiente se mantiene. Podés editarlo desde Finanzas.</p>':''}
+    <div class="toolbar" style="flex-wrap:wrap"><button type="button" class="cancelar">Cancelar</button><button class="primary" type="submit">Guardar saldo</button></div>
+    ${previo?'<button type="button" class="quitar danger ghost" style="margin-top:12px">Quitar ajuste</button>':''}</form>`;
+  document.body.append(bg);
+  const form=bg.querySelector('form'), f=form.elements;
+  function calcular() {
+    const v=f.saldo.value.trim(), centavos=/^-?(?:(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?|\d+\.\d{1,2})$/.test(v) ? Math.round(parsePlata(v)*100) : NaN;
+    const dif=centavos-base, ok=Number.isSafeInteger(dif) && Number.isSafeInteger(centavos);
+    bg.querySelector('[type=submit]').disabled=!ok;
+    bg.querySelector('.guiaNota').textContent=ok ? 'Ajuste del mes · '+(dif>0?'+':'')+$(dif/100) : 'Revisá el importe. Ej. 305.500,50';
+    return ok ? dif/100 : null;
+  }
+  function guardar(monto) {
+    if(monto===null) return;
+    if(state.presu!==presu || previo!==presu.ajustesSaldo?.[k] || actual!==Math.round(totalesPresu(k).queda*100)) {
+      bg.remove();toast('El saldo cambió. Volvé a abrirlo para revisar el importe.');return;
+    }
+    if(monto) (presu.ajustesSaldo ||= {})[k]={monto,nota:f.nota.value.trim()};
+    else if(previo) delete presu.ajustesSaldo[k];
+    bg.remove();save();render();
+  }
+  form.oninput=calcular;calcular();
+  form.onsubmit=e=>{e.preventDefault();guardar(calcular());};
+  bg.querySelector('.cancelar').onclick=()=>bg.remove();
+  if(previo) bg.querySelector('.quitar').onclick=async()=>{if(await confirmar('¿Quitar el ajuste de '+mesPalabra(k)+'?','Quitar'))guardar(0);};
+  f.saldo.focus();f.saldo.select();
+}
 function saldoAnterior(k) { return state.presu.pases?.[k]?.monto || 0; }
 function detallePase(k, mensual) {
   const pase = state.presu.pases?.[k], sig = sumarMes(k,1), sale = state.presu.pases?.[sig];
@@ -4678,8 +4725,9 @@ function totalesPresu(k) {
   const t = { ingreso: 0, gasto: 0, ahorro: 0 };
   for (const f of state.presu.filas) t[f.tipo] += valorPresu(k, f);
   t.anterior = saldoAnterior(k);
-  t.queda = t.anterior + t.ingreso - t.gasto - t.ahorro;
-  t.hay = !!t.anterior || state.presu.filas.some(f => valorManual(k, f.id) !== null || (f.auto && (autoTarjeta(k, f.auto) !== null || estimadoTarjeta(k, f.auto) !== null)) || (!f.auto && f.tipo === 'gasto' && detectadoFila(k, f.id) !== null));
+  t.ajuste = ajusteLibre(k);
+  t.queda = t.ajuste + t.anterior + t.ingreso - t.gasto - t.ahorro;
+  t.hay = !!t.ajuste || !!t.anterior || state.presu.filas.some(f => valorManual(k, f.id) !== null || (f.auto && (autoTarjeta(k, f.auto) !== null || estimadoTarjeta(k, f.auto) !== null)) || (!f.auto && f.tipo === 'gasto' && detectadoFila(k, f.id) !== null));
   return t;
 }
 function parsePlata(s) {
@@ -4748,7 +4796,7 @@ document.addEventListener('keydown', e => {
 function aniosPresu() {
   const hoy = new Date();
   const ys = new Set([hoy.getFullYear(), new Date(hoy.getFullYear(), hoy.getMonth() + 1, 1).getFullYear()]);   // in December, next year too
-  Object.keys(state.meses).concat(Object.keys(state.presu.valores),Object.keys(state.presu.pases || {})).forEach(k => ys.add(+k.slice(0, 4)));
+  Object.keys(state.meses).concat(Object.keys(state.presu.valores),Object.keys(state.presu.pases || {}), Object.keys(state.presu.ajustesSaldo || {})).forEach(k => ys.add(+k.slice(0, 4)));
   return [...ys].sort();
 }
 function agregarFila(tipo, fijo) {
@@ -4862,7 +4910,7 @@ function mesesPresu() {
   if (vista !== 'ult8') return Array.from({ length: 12 }, (_, i) => mesKey(+vista, i + 1));
   const hoy = new Date(), prox = new Date(hoy.getFullYear(), hoy.getMonth() + 1, 1);
   let fin = mesKey(prox.getFullYear(), prox.getMonth() + 1);   // up to next month, to plan ahead
-  const ultimo = mesesOrden().concat(Object.keys(state.presu.pases || {})).sort().pop();
+  const ultimo = mesesOrden().concat(Object.keys(state.presu.pases || {}), Object.keys(state.presu.ajustesSaldo || {})).sort().pop();
   if (ultimo && ultimo > fin) fin = ultimo;
   const [fy, fm] = fin.split('-').map(Number);
   return Array.from({ length: 8 }, (_, i) => { const d = new Date(fy, fm - 8 + i, 1); return mesKey(d.getFullYear(), d.getMonth() + 1); });
