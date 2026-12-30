@@ -2963,6 +2963,11 @@ function leerMail(de, asunto, texto, ms) {
   if (!fuente) return null;
   var t = (asunto + ' . ' + texto).replace(/\s+/g, ' ');
   if (/recibiste|te transfiri|te envi[oó]|cobraste|rechazad|no pudimos|resumen de (tu )?cuenta|tu resumen|vencimiento|c[oó]digo de/i.test(asunto)) return null;
+  // Algunos avisos llevan el rechazo en el cuerpo y un asunto neutro.
+  if (fuente === 'bbva') {
+    var aviso = t.slice(0, 1600).split(/preguntas frecuentes|¿(?:qué hago|por qué).*rechaz|informaci[oó]n legal/i)[0];
+    if (/(?:pago|compra|consumo|operaci[oó]n|transacci[oó]n|intento|tarjeta)\s+(?:fue\s+|ha sido\s+|result[oó]\s+)?(?:rechazad[oa]|denegad[oa]|declinad[oa]|no autorizad[oa]|no aprobad[oa])\b|(?:estado|resultado)\s*[:\-]?\s*(?:rechazad[oa]|denegad[oa])\b|(?:rechazamos|se rechaz[oó]|no pudimos (?:procesar|aprobar|autorizar|realizar)|no se (?:pudo (?:procesar|realizar|autorizar)|autoriz[oó]|aprob[oó]))\s+(?:tu |el |la |un |una )?(?:pago|compra|consumo|operaci[oó]n|transacci[oó]n)/i.test(aviso)) return null;
+  }
   if (fuente === 'bbva') { var b = leerBBVA(t, ms); if (b) return b; }
   var ini = t.search(/pagaste|compraste|realizaste (un|una) (pago|compra|consumo)|(compra|consumo|pago) (aprobad[oa]|realizad[oa]|exitos[oa])|hiciste (un|una) (pago|compra)|tu (pago|compra|consumo) (de|en|por|con)/i);
   if (ini < 0) return null;
