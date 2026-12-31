@@ -385,6 +385,20 @@ table.presu .concepto button { max-width:100%; min-width:0; white-space:normal; 
 #guia ol,#conpag ol{padding-left:22px;font-size:15px}
 #conpag a{color:var(--accent);text-decoration:underline}
 #conpag button{white-space:normal}
+#categoriasDirectos {scroll-margin-top:155px;overflow-wrap:anywhere}
+#categoriasDirectos .chips{flex-wrap:wrap}
+#categoriasDirectos button[aria-pressed=true]{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
+#categoriasDirectos summary.barra{display:grid;cursor:pointer;padding:11px 0;gap:6px 8px}
+#categoriasDirectos summary.barra .n{white-space:normal}
+#categoriasDirectos summary::-webkit-details-marker{display:none}
+#categoriasDirectos details[open] summary{color:var(--accent)}
+.directoCentro{display:flex;align-items:center;gap:16px;margin:16px 0}
+.directoAnillo,.directoAnillo span{display:grid;place-content:center;border-radius:50%;text-align:center}
+.directoAnillo{flex:none;width:clamp(80px,24vw,114px);aspect-ratio:1}
+.directoAnillo span{background:var(--surface);width:clamp(58px,17vw,82px);aspect-ratio:1;font-size:18px;font-weight:700}
+.directoAnillo small{font-size:12px;color:var(--muted);font-weight:400}
+.detalleDirecto{display:flex;justify-content:space-between;gap:8px;align-items:center;width:100%;border:0;border-radius:0;border-bottom:1px solid var(--border);background:transparent;text-align:left;white-space:normal;font-size:13px;padding:10px 6px}
+.detalleDirecto b{white-space:nowrap}
 </style>
 </head>
 <body>
@@ -1592,8 +1606,47 @@ function cardLinks(porP, k) {
     ${xs.map(({ p }) => { const si = linkDe(p.id); return `<div class="prow"><span class="rtxt"><span>${esc(p.nombre)}</span><span class="mmeta">${si ? '<span class="ok">● Link activo</span>' : 'Sin link'}</span></span><span class="acc">${si ? `<button class="ghost" title="Ver, copiar o anular el link" aria-label="Opciones del link de ${esc(p.nombre)}" onclick="abrirLink('${p.id}',event)">${ic('more')}</button><button class="small ghost" onclick="copiarLink('${p.id}')">${ic('copy')}Copiar link</button><button class="small" onclick="mandarLink('${p.id}')">Mandar</button>` : `<button class="ghost" title="Copiar el detalle como texto" aria-label="Copiar detalle de ${esc(p.nombre)}" onclick="copiarProx('${k}','${p.id}',event)">${ic('copy')}</button><button class="small" onclick="abrirLink('${p.id}',event)">${ic('link')}Crear</button>`}</span></div>`; }).join('')}</div>`;
 }
 // Gastos directos: what already left the account (QR, debit, transfers), outside any card statement.
+function graficoDirectos(movimientos, pid, k) {
+  const pagos = movimientos.map(c => ({c, v:c.pesos * fracDet(c,pid)})).filter(x=>x.v>0);
+  if (!pagos.length) return '';
+  const transferencias = pagos.filter(x=>x.c.tipo==='transf');
+  function panel(xs) {
+    const grupos = new Map();
+    let total=0;
+    for(const x of xs) {
+      const cat=x.c.cat || 'Sin categoría';
+      if (!grupos.has(cat)) grupos.set(cat,{cat,v:0,items:[]});
+      const g=grupos.get(cat);
+      g.v+=x.v; g.items.push(x); total+=x.v;
+    }
+    const filas=[...grupos.values()].sort((a,b)=>b.v-a.v || a.cat.localeCompare(b.cat));
+    let inicio=0;
+    const sectores=filas.map((g,i)=>{
+      g.color=g.cat==='Sin categoría'?'--s-other':'--s'+(1+i%8);
+      const desde=inicio;
+      inicio+=100*g.v/total;
+      return 'var('+g.color+') '+desde+'% '+(i===filas.length-1?100:inicio)+'%';
+    });
+    return `<div class="directoCentro">
+      <div class="directoAnillo" aria-hidden="true" style="background:conic-gradient(${sectores.join(',')})"><span>${xs.length}<small>${xs.length===1?'pago':'pagos'}</small></span></div>
+      <div style="min-width:0"><div class="muted chico">${esc(mesNombre(k))} · ${pid===state.principal?'Tu parte':esc(nombre(pid))}</div><b style="font-size:clamp(17px,4.8vw,23px)">${$0(total)}</b></div>
+    </div><p class="muted chico">Tocá una categoría para ver sus pagos.</p>
+    ${filas.map(g=>`<details><summary class="barra"><span class="n">${esc(g.cat)}</span><span class="m">${$0(g.v)}<small>${esc(txtPct(100*g.v/total))}</small></span>
+      <span class="p" aria-hidden="true"><i style="--c:var(${g.color});width:${100*g.v/filas[0].v}%"></i></span></summary>
+      ${g.items.sort((a,b)=>b.c.fecha.localeCompare(a.c.fecha)).map(({c,v})=>`<button class="detalleDirecto" onclick="abrirPago('${esc(c.id)}')"><span>${esc(c.comercio || 'Pago sin nombre')}<small class="muted" style="display:block">${fechaCorta(c.fecha)}</small></span><b>${$(v)}</b></button>`).join('')}</details>`).join('')}`;
+  }
+  const ambos=transferencias.length && transferencias.length<pagos.length;
+  const todos=ambos && ui.directosTodos;
+  return `<section class="card" id="categoriasDirectos"><h2>¿En qué se fue la plata?</h2>
+    ${ambos ? `<div class="chips" style="margin-bottom:14px"><button class="small" aria-pressed="${!todos}" onclick="vistaCategoriasDirectos(false)">Transferencias</button><button class="small" aria-pressed="${!!todos}" onclick="vistaCategoriasDirectos(true)">Todos los directos</button></div>` : `<span class="muted">${transferencias.length?'Transferencias':'Gastos directos'} por categoría</span>`}
+    ${panel(todos || !transferencias.length ? pagos : transferencias)}</section>`;
+}
+function vistaCategoriasDirectos(todos) {
+  ui.directosTodos=todos; render();
+  document.getElementById('categoriasDirectos')?.scrollIntoView({block:'start'});
+}
 function renderEsteMes() {
-  const clas = clasificarPagos(), k = ui.hoyMes || mesHoy(), mesN = mesPalabra(k), yo = state.principal, tipoDe = c => c.peaje ? 'peaje' : c.sit === 'cuenta' ? 'qr' : 'transf';
+  const clas = clasificarPagos(), k = ui.hoyMes || mesHoy(), mesN = mesPalabra(k), yo = state.principal, tipoDe = c => c.peaje ? 'peaje' : c.tipo === 'transferencia' || c.sit === 'transferencia' ? 'transf' : 'qr';
   const suma = (ys, pid) => ys.reduce((a, c) => a + c.pesos * (pid ? fracDet(c, pid) : 1), 0), n = ys => `${ys.length} pago${ys.length === 1 ? '' : 's'}`;
   const mesXs = clas.filter(c => ['cuenta', 'transferencia'].includes(c.sit) && c.mes === k).map(c => ({ ...c, tipo: tipoDe(c), pesos: pesosDet(c, c.monto) }));
   const gente = personasOrden().map(p => ({ p, total: suma(mesXs, p.id) })).filter(x => x.p.id === yo || x.total > 0.5);
@@ -1627,7 +1680,7 @@ function renderEsteMes() {
   h += plegable('masHoy', 'Cómo se suman y conexión', `<div>${casilla('Cuenta', 'Sumar QR, débito y prepaga en Finanzas')}${casilla('Transf', 'Sumar transferencias en Finanzas')}${state.peajes ? `<label style="display:block;margin:4px 0 10px">Los peajes se suman en <select onchange="elegirFilaPeajes(this.value)">${state.presu.filas.filter(f => f.tipo === 'gasto' && !f.auto).map(f => `<option value="${f.id}" ${state.filaPeajes === f.id ? 'selected' : ''}>${esc(f.nombre)}</option>`).join('')}<option value="" ${state.presu.filas.some(f => f.id === state.filaPeajes) ? '' : 'selected'}>QR, débito y prepaga, con el resto</option>${state.presu.filas.some(f => f.id === 'peajes_det') ? '' : '<option value="_nueva">+ Nueva fila Peajes</option>'}</select></label>` : ''}</div>
     <p class="muted chico" style="margin:0 0 10px">Los que mandás a una fila tuya, como Verdulería, se suman en esa fila. Si en ella escribís un monto a mano, se usa el tuyo y no se suma dos veces.</p>
     ${sub('Sin asignar a nadie', clas.filter(c => c.sit === 'excluido' && c.medio !== 'credito'))}${sub('Devueltos', clas.filter(c => c.sit === 'devuelto'))}${sub('Descartados', clas.filter(c => c.sit === 'no'))}${problema ? '' : `<div style="margin-top:14px">${conexion}</div>`}`);
-  return h;
+  return h + graficoDirectos(xs,pid,k);
 }
 
 // The bank's mail gives the total and never the installments: until the user says, the whole purchase counts in one month.
