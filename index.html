@@ -1708,7 +1708,7 @@ function abrirConexion() {
     ${ok ? '<p class="ok">✓ Archivo disponible en tu Drive</p>' : drive.estado === 'ok' ? '<button class="guiaAccion primary" onclick="this.disabled=true;crearBuzon().finally(()=>this.disabled=false)">Crear en mi Drive</button>' : '<p>Conectá la cuenta donde recibís los avisos de compra. Después tocá «Crear en mi Drive».</p><button class="guiaAccion primary" onclick="conectarDesdeGuia(\'pagos\')">Conectar Google Drive</button>'}</details>
     <details ${ok && !buzon.actualizado ? 'open' : ''}><summary>2. Copiar el programa a Google</summary>
     <ol><li>Tocá este botón. Si el navegador pregunta, permití copiar.<br><button ${ok ? '' : 'disabled'} onclick="copiarLector('gs')">Copiar el programa</button></li>
-    <li>Abrí <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">un proyecto nuevo de Apps Script</a>. Si ya lo instalaste, abrí <a href="https://script.google.com/home" target="_blank" rel="noopener">tu proyecto existente</a> para evitar dos lectores.</li>
+    <li>Abrí <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">un proyecto nuevo de Apps Script</a>. Usá un proyecto privado separado del que publica los enlaces. Agregar otro archivo .gs al mismo proyecto comparte sus propiedades. Si ya instalaste el lector por separado, abrí <a href="https://script.google.com/home" target="_blank" rel="noopener">tu proyecto existente</a> para evitar dos lectores.</li>
     <li>Tocá el título del proyecto y poné «Mis pagos». En el editor abrí el archivo que termina en <b>.gs</b>. En un proyecto nuevo, seleccioná el código de ejemplo y reemplazalo pegando lo copiado con Ctrl + V o ⌘ + V.</li><li>Guardá con el ícono de disquete. Dejá el editor abierto.</li></ol></details>
     <details><summary>3. Copiar la lista de permisos</summary>
     <ol><li>En Apps Script, tocá el engranaje de la izquierda. En Configuración del proyecto, marcá la opción para mostrar el archivo de manifiesto <b>appsscript.json</b> en el editor.</li>
@@ -2644,7 +2644,10 @@ function guardar_(links) {
   var s = JSON.stringify(links), p = {}, n = 0;
   for (var i = 0; i < s.length; i += 2800) p['d' + n++] = s.slice(i, i + 2800);
   p.n = String(n);
-  PropertiesService.getScriptProperties().setProperties(p, true);
+  var props = PropertiesService.getScriptProperties();
+  var anterior = Number(props.getProperty('n') || 0);
+  props.setProperties(p, false);
+  for (var j = n; j < anterior; j++) props.deleteProperty('d' + j);
 }
 function leer_() {
   var p = PropertiesService.getScriptProperties().getProperties(), s = '';
@@ -2756,6 +2759,7 @@ function leerPagos(deNuevo) {   // the timer passes an event object here: only `
     var dias = datos.actualizado ? DIAS_MP : DIAS_PRIMERA_VEZ;
 
     var token = PropertiesService.getScriptProperties().getProperty('MP_TOKEN');
+    if (!token) errores.push('Mercado Pago: falta MP_TOKEN en las propiedades del proyecto del lector. Solo se revisan los correos.');
     if (token) try {
       var lectura = pagosMercadoPago(token, dias), mp = lectura.pagos;
       completarDestinos(mp, porId, function (ruta) { return mpGet(token, ruta); });
