@@ -2486,12 +2486,12 @@ function renderMensual() {
     return fs.filter(f => ve || !oc.includes(f)).map(f => filaMensual(k, f)).join('') + (oc.length ? `<button class="txt" onclick="(ui.presuDorm=ui.presuDorm||{})['${id}']=${!ve};render()">${ve ? 'Ocultar' : 'Ver'} ${oc.length} poco usado${oc.length === 1 ? '' : 's'}</button>` : '');
   };
   const abierto = (id, def) => ((ui.presuAb || {})[id] ?? def) ? 'open' : '';
-  const grupo = (id, tit, fs, color, def, pie = '') => fs.length || pie ? `<details class="pleg subpleg grupo" ${abierto(id, def)} ontoggle="(ui.presuAb=ui.presuAb||{})['${id}']=this.open"><summary>${tit} <span class="muted">${id==='ing' && (t.anterior || t.ajuste) ? '' : fs.length || ''}</span><b class="${color}">${$0(suma(fs)+(id==='ing'?t.anterior+t.ajuste:0))}</b></summary>${cuerpo(id, fs)}${pie}</details>` : '';
+  const grupo = (id, tit, fs, color, def, pie = '') => fs.length || pie ? `<details class="pleg subpleg grupo" ${abierto(id, def)} ontoggle="(ui.presuAb=ui.presuAb||{})['${id}']=this.open"><summary>${tit} <span class="muted">${id==='ing' && (t.anterior || t.ajuste) ? '' : fs.length || ''}</span><b class="${color}">${$0(suma(fs))}</b></summary>${cuerpo(id, fs)}${pie}</details>` : '';
   const mas = (tipo, txt, fijo) => `<div class="ladd"><button class="small ghost" onclick="agregarFila('${tipo}',${!!fijo})">${ic('plus')}${txt}</button></div>`;
   const gs = filas('gasto'), tj = gs.filter(f => ORDEN_TARJ.includes(f.auto)), dir = gs.filter(f => (f.auto && !tj.includes(f)) || f.id === state.filaPeajes), otros = gs.filter(f => !tj.includes(f) && !dir.includes(f)), fijos = otros.filter(esFijo), delMes = otros.filter(f => !esFijo(f)), ing = filas('ingreso');
   const edit = `<button class="small ghost" onclick="ui.presuEdita=!ui.presuEdita;render()">${ic(ui.presuEdita ? 'check' : 'pencil')}${ui.presuEdita ? 'Listo' : 'Editar'}</button>`;
   h += `<div class="split2"><div><div class="card"><div class="cab"><h2>Ingresos y ahorro</h2>${edit}</div>
-      ${grupo('ing', t.anterior || t.ajuste ? 'Disponible' : 'Ingresos', ing, 'c-ing', true, detallePase(k,t.anterior) + (t.ajuste ? `<div class="muted chico" style="text-align:right;margin:6px 0">Ajuste del mes · ${$(t.ajuste)}</div>` : '') + mas('ingreso', 'Agregar ingreso'))}${grupo('aho', 'Ahorro e inversión', filas('ahorro'), 'c-aho', true, mas('ahorro', 'Agregar ahorro'))}</div>
+      ${grupo('ing', 'Ingresos', ing, 'c-ing', true, detallePase(k,t.anterior,true) + (t.ajuste ? `<div class="muted chico" style="text-align:right;margin:6px 0">Ajuste del mes · ${$(t.ajuste)}</div>` : '') + (t.anterior || t.ajuste ? `<div class="lrow" style="color:var(--accent);padding:10px 0"><span>Total disponible</span><b>${$(t.ingreso+t.anterior+t.ajuste)}</b></div>` : '') + mas('ingreso', 'Agregar ingreso'))}${grupo('aho', 'Ahorro e inversión', filas('ahorro'), 'c-aho', true, mas('ahorro', 'Agregar ahorro'))}</div>
     <div class="card"><div class="cab"><h2>Gastos <span class="sub">las tarjetas y los pagos detectados se completan solos; si escribís un monto, se usa el tuyo</span></h2>${edit}</div>
       ${grupo('tj', 'Tarjetas de crédito, mi parte', tj, 'c-gas', true)}${grupo('dir', 'QR, transferencias y peajes', dir, 'c-gas', true)}${grupo('fij', 'Gastos fijos', fijos, 'c-gas', true, mas('gasto', 'Agregar gasto fijo', true))}${grupo('var', 'Gastos del mes', delMes, 'c-gas', true, mas('gasto', 'Agregar gasto del mes'))}
       <div class="toolbar" style="margin:12px 0 0"><button class="small" onclick="copiarMesAnterior('${k}')">${ic('copy')}Copiar lo que falte de ${mesPalabra(kA)}</button></div></div></div>`;
@@ -2527,6 +2527,11 @@ function renderComparativa() {
         return `<td class="n celdanota ${cur(k)} ${notaPresu(k, f.id) ? 'connota' : ''} ${cp ? 'copiada' : ''} ${hay ? '' : 'sinreg'}">${cp ? `<button class="copiabtn" title="Copiado de ${mesNombre(cp)}. Tocá para confirmar que va; si no va, borrá el monto." aria-label="Confirmar ${esc(f.nombre)} de ${mesNombre(k)}" onclick="confirmarCopia('${k}','${f.id}',true)">⇠</button>` : ''}${celdaPresu(k, f, 'celda')}${botonNotaPresu(k, f)}</td>`; }).join('')}${cola(vals)}</tr>`;
     }
     if (dorm.length) { const dv = ks.map(k => dorm.reduce((a, f) => a + valorPresu(k, f), 0)); h += `<tr class="dormidas"><td class="concepto"><button class="txt" title="${esc(dorm.map(f => f.nombre).join(', '))}" onclick="ui.presuDormidas=!ui.presuDormidas;render()">${ver ? 'Ocultar' : 'Ver'} ${dorm.length} poco usado${dorm.length === 1 ? '' : 's'}</button></td>${dv.map(v => `<td class="n muted">${v ? corto(v) : ''}</td>`).join('')}${cola(dv)}</tr>`; }
+    if (tipo==='ingreso' && ks.some(k=>tots[k].anterior || tots[k].ajuste || state.presu.pases?.[k])) {
+  if(ks.some(k=>tots[k].ajuste)) h += `<tr class="sub"><td class="concepto">Ajuste del mes</td>${ks.map(k=>`<td class="n">${tots[k].ajuste ? num0(tots[k].ajuste) : nada}</td>`).join('')}${cola(ks.map(k=>tots[k].ajuste))}</tr>`;
+  if(ks.some(k=>tots[k].anterior || state.presu.pases?.[k])) h += `<tr class="sub"><td class="concepto">Saldo sin gastar</td>${ks.map(k=>`<td class="n" style="color:var(--accent)">${tots[k].anterior || state.presu.pases?.[k] ? num0(tots[k].anterior) : nada}</td>`).join('')}${verT?'<td></td><td></td>':''}</tr>`;
+      h += `<tr class="sub"><td class="concepto">Total disponible</td>${ks.map(k=>`<td class="n" style="color:var(--accent)">${tots[k].hay ? num0(tots[k].ingreso+tots[k].anterior+tots[k].ajuste) : nada}</td>`).join('')}${verT?'<td></td><td></td>':''}</tr>`;
+    }
     if (!celu) h += `<tr class="addrow"><td class="concepto"><button class="txt" onclick="agregarFila('${tipo}')">${mas}</button></td><td colspan="${ks.length + (verT ? 2 : 0)}"></td></tr>`;
   }
   const q = ks.map(k => tots[k].hay ? tots[k].queda : null); let acc = 0;
@@ -2538,8 +2543,7 @@ function renderComparativa() {
     return pase && i && q[i-1] !== null ? v - pase.monto + (pase.real - q[i-1]) : v;
   });
   const ac = netos.map(v => v === null ? null : acc += v), sigC = v => v === null ? nada : celu ? `<span class="${v < 0 ? 'c-gas' : 'c-ing'}">${(v < 0 ? '−' : '') + fmt0.format(Math.abs(Math.round(v)))}</span>` : sig(v);
-  if(ks.some(k=>tots[k].ajuste)) h += `<tr class="sub"><td class="concepto">Ajuste del mes</td>${ks.map(k=>`<td class="n">${tots[k].ajuste ? num0(tots[k].ajuste) : nada}</td>`).join('')}${cola(ks.map(k=>tots[k].ajuste))}</tr>`;
-  if(ks.some(k=>tots[k].anterior)) h += `<tr class="sub"><td class="concepto">Saldo sin gastar</td>${ks.map(k=>`<td class="n" style="color:var(--accent)">${tots[k].anterior ? num0(tots[k].anterior) : nada}</td>`).join('')}${verT?'<td></td><td></td>':''}</tr>`;
+
   h += `<tr class="queda"><td class="concepto">Saldo libre</td>${q.map(v => `<td class="n">${sigC(v)}</td>`).join('')}${cola(netos, sig)}</tr><tr class="sub"><td class="concepto">Acumulado</td>${ac.map(v => `<td class="n">${sigC(v)}</td>`).join('')}${verT ? '<td></td><td></td>' : ''}</tr></tbody></table></div>
     <p class="muted chico" style="margin:10px 0 0">${celu ? 'Tocá un monto para editarlo en ese mes. ' : ''}— es sin registrar; 0 es que anotaste cero. <span class="c-est">≈ naranja</span>: estimado hasta que subas el resumen. <span style="color:var(--accent)">Azul</span>: se completa solo.${celu ? '' : ' Pasá el mouse por una celda y tocá la esquina para dejarle una nota.'}</p>`;
   return h;
@@ -4733,18 +4737,21 @@ function saldoAnterior(k) {
   while (origen >= PRIMER_PASE_AUTO && !pases[origen]) origen = mesAntes(origen);
   let saldo = pases[origen]?.monto || 0;
   for (; origen < k; origen = sumarMes(origen,1)) {
-    const cierre = totalesPresu(origen, saldo).queda;
+    const cierre = calcularPresu(origen, saldo).queda;
     saldo = Math.max(0, Math.round(cierre*100)/100);
   }
   return saldo;
 }
-function detallePase(k, monto) {
+function detallePase(k, monto, mostrarCierre = false) {
   const pase = state.presu.pases?.[k];
-  if (!monto && !pase) return '';
   const origen = mesAntes(k);
+  if (!monto && !pase && !(mostrarCierre && k >= PRIMER_PASE_AUTO && k <= mesHoy())) return '';
+  const cierre = mostrarCierre && (!monto || pase) ? totalesPresu(origen) : null;
+  const aviso = !cierre ? '' : cierre.hay ? 'Saldo libre de '+mesPalabra(origen)+' · '+$(cierre.queda) : 'Sin datos de '+mesPalabra(origen)+'. Revisá la sincronización con Drive.';
   return `<button class="txt" style="display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;font-size:14px;min-height:44px;color:var(--accent);text-align:left" onclick="abrirPase('${origen}')">
     <span>Saldo sin gastar <small style="display:block">${mesPalabra(origen)} · ${pase?'manual':'automático'}</small></span>
     <b>${$(monto)}</b></button>
+    ${aviso ? `<div class="muted chico">${aviso} ${pase ? 'Hay un traspaso manual. Tocá el importe para revisarlo.' : cierre.hay ? 'Solo se traslada el saldo positivo.' : ''}</div>` : ''}
     ${pase?.ajuste ? `<div class="muted chico">Ajuste incluido · ${$(pase.ajuste)}</div>` : ''}
     ${pase?.nota ? `<div class="muted chico" style="overflow-wrap:anywhere">${esc(pase.nota)}</div>` : ''}`;
 }
@@ -4800,7 +4807,8 @@ function abrirPase(k) {
     if(await confirmar(auto?'¿Volver al saldo automático de '+mesPalabra(sig)+'?':'¿Quitar el saldo trasladado a '+mesPalabra(sig)+'?', auto?'Volver al automático':'Quitar') && state.presu.pases?.[sig]===antes) {delete state.presu.pases[sig];terminar(k);}
   };
 }
-function totalesPresu(k, anterior = saldoAnterior(k)) {
+function totalesPresu(k) { return calcularPresu(k, saldoAnterior(k)); }
+function calcularPresu(k, anterior) {
   const t = { ingreso: 0, gasto: 0, ahorro: 0 };
   for (const f of state.presu.filas) t[f.tipo] += valorPresu(k, f);
   t.anterior = anterior;
