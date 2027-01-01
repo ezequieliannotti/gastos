@@ -1570,7 +1570,7 @@ function renderProx() {
 
   const quien = !pid ? 'Todos van a pagar' : pid === yo ? 'Vas a pagar' : esc(nombre(pid)) + ' va a pagar';
   let h = lider(`${quien} de tarjetas en ${mesN}`, (estimado && total ? '≈ ' : '') + mostrarMonedas(suyos.flatMap(s => s.pr.tarjetas)), estimado ? '<span class="tag est">estimado</span> Todavía no incluye impuestos ni lo que se compre hasta el cierre.' : 'Según los resúmenes ya cargados.');
-  h += '<div class="toolbar" style="margin-bottom:12px"><a class="small" href="?mi-vista" onclick="event.preventDefault();abrirMiVista()">Ver mis 3 meses</a></div>';
+
   h += tiraTotales(porP.map(x => ({ p: x.p, total: x.pr.totTarj, monedas: mostrarMonedas(x.pr.tarjetas) })), 'proxPers', k) + alertaCuotas(clas.filter(c => c.sit === 'pendiente' && c.mes === k && (!pid || fracDet(c,pid) > 0)));
   if (revisar.length) h += `<div class="card"><h2>Para revisar <span class="sub">${revisar.length} pago${revisar.length === 1 ? '' : 's'} que todavía no ${revisar.length === 1 ? 'se cuenta' : 'se cuentan'}</span></h2>${revisar.map(filaPago).join('')}</div>`;
 
@@ -1915,8 +1915,8 @@ function abrirLink(pid, ev) {
   bg.onclick = e => { if (e.target === bg) bg.remove(); };
   if (location.protocol === 'https:') l.base = new URL('ver.html', location.origin + location.pathname).href;
   if (!l.clave) { l.clave = claveAzar(); save(); }
-  const n = esc(nombre(pid)), link = linkDe(pid), cerrar = `<button onclick="document.getElementById('linkm').remove()">Cerrar</button>`;
-  bg.innerHTML = `<div class="modal" role="dialog" aria-label="Compartir con ${n}" style="max-width:520px"><h3>Compartir con ${n}</h3>${!l.id ? `
+  const propio = pid === state.principal, n = esc(nombre(pid)), link = linkDe(pid), cerrar = `<button onclick="document.getElementById('linkm').remove()">Cerrar</button>`;
+  bg.innerHTML = `<div class="modal" role="dialog" aria-label="${propio ? 'Mi link personal' : 'Compartir con '+n}" style="max-width:520px"><h3>${propio ? 'Mi link personal' : 'Compartir con '+n}</h3>${!l.id ? `
     <p class="muted">Falta un paso por única vez, desde la compu. Es un programa aparte: no puede leer tus mails ni tu Drive, solo guarda lo que esta página le manda para mostrar.</p>
     <ol class="pasos">
       <li>Entrá a <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a>: se abre un proyecto nuevo. Ponele de nombre <b>links gastos</b>. No uses "mis gastos".</li>
@@ -1925,14 +1925,14 @@ function abrirLink(pid, ev) {
       <li>Copiá la <b>URL de la aplicación web</b> y pegala acá:<input type="text" inputmode="url" id="linkUrl" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec" style="width:100%;margin-top:6px;font-size:16px"></li>
     </ol><p class="bad" id="linkErr" role="alert"></p>
     <div class="toolbar"><span class="sp"></span>${cerrar}<button class="primary" id="linkBtn" onclick="conectarLinks('${pid}')">Conectar</button></div>`
-  : !link ? `<p>Con el link, ${n} ve <b>su saldo, pagos y vencimientos</b> y, por separado, los gastos del próximo mes. No ve lo de los demás, ni tus notas, ni puede cambiar nada.</p>
+  : !link ? `<p>${propio ? 'Vas a ver tu parte de las tarjetas, los próximos meses, las cuotas que terminan y el gráfico de compromisos. Es una vista de solo lectura.' : 'Con el link, '+n+' ve su saldo, pagos y vencimientos y los gastos del próximo mes. No ve lo de los demás, ni tus notas, ni puede cambiar nada.'}</p>
     <p class="muted">Cualquiera que tenga el link puede verlo. Lo podés anular cuando quieras.</p>${l.base ? '' : '<p class="bad">Abrí la página desde internet para crear el primer link.</p>'}<p class="bad" id="linkErr" role="alert"></p>
     <div class="toolbar"><span class="sp"></span>${cerrar}<button class="primary" id="linkBtn" ${l.base ? '' : 'disabled'} onclick="crearLink('${pid}')">Crear el link</button></div>`
-  : `<p class="muted">El mismo link muestra su saldo, pagos y próximos gastos. Se actualiza cuando vos abrís esta página.</p>
+  : `<p class="muted">${propio ? 'Este link muestra tus gastos personales. Cualquiera que lo tenga puede verlos.' : 'El mismo link muestra su saldo, pagos y próximos gastos.'} Se actualiza cuando vos abrís esta página.</p>
     <p style="margin:0 0 10px"><span id="linkHora">${linksHora ? '✓ Datos enviados a las ' + linksHora.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : 'Todavía no se enviaron los datos desde que abriste la página.'}</span> <button class="small" id="linkBtn" onclick="actualizarLink('${pid}')">Actualizar ahora</button></p>
     <input type="text" readonly aria-label="Link de ${n}" value="${esc(link)}" onclick="this.select();this.setSelectionRange(0,this.value.length)" style="width:100%">
     <p class="bad" id="linkErr" role="alert">${esc(linksError)}</p>
-    <div class="toolbar"><button class="danger" id="linkAnular" onclick="anularLink('${pid}')">Anular link</button><span class="sp"></span>${cerrar}<a class="small" href="${esc(link)}" target="_blank" rel="noopener">Ver cómo queda</a><button onclick="copiarLink('${pid}')">${ic('copy')}Copiar link</button><button class="primary" onclick="mandarLink('${pid}')">Mandar link</button></div>`}</div>`;
+    <div class="toolbar"><button class="danger" id="linkAnular" onclick="anularLink('${pid}')">Anular link</button><span class="sp"></span>${cerrar}<a class="small" href="${esc(link)}" target="_blank" rel="noopener">${propio?'Abrir mi link':'Ver cómo queda'}</a><button onclick="copiarLink('${pid}')">${ic('copy')}Copiar link</button><button class="primary" onclick="mandarLink('${pid}')">Mandar link</button></div>`}</div>`;
   document.body.appendChild(bg);
 }
 const linkOcupado = si => ['linkBtn', 'linkAnular'].forEach(x => { const b = document.getElementById(x); if (b) b.disabled = si; });
@@ -4137,6 +4137,13 @@ async function alPortapapeles(t) {
 }
 
 // ===== RENDER =====
+function accesosMisTarjetas() {
+  const pid = state.principal;
+  return `<div class="toolbar" style="margin:0 0 14px;flex-wrap:wrap;gap:8px">
+    <a class="small" href="?mi-vista" onclick="event.preventDefault();abrirMiVista()">Ver como usuario</a>
+    <span class="sp"></span>${botonLink(pid, linkDe(pid) ? 'Mi link' : 'Crear mi link')}
+  </div>`;
+}
 function abrirMiVista() {
   if (!hayDatos() && !buzon.pagos.length) {
     toast('Abrí este acceso donde usás la app o sincronizá Drive primero.');
@@ -4162,7 +4169,7 @@ function abrirMiVista() {
     };
     frame.actualizar();
   };
-  frame.src='ver.html?v=personal3#personal';
+  frame.src='ver.html?v=personal4#personal';
   document.body.appendChild(panel);
   panel.showModal();
 }
@@ -4186,7 +4193,7 @@ function render() {
   charts.forEach(c => c.destroy()); charts = [];
   const pantallas = { inicio: [renderInicio, dibujarInicio], resumen: [renderResumen], mov: [() => renderMes(ui.mes)], prox: [renderProx], hoy: [renderEsteMes], presu: [renderPresu], stats: [renderStats, dibujarStats], viajes: [renderViajes, dibujarViajes] };
   const [pintar, dibujar] = pantallas[ui.tab];
-  main.innerHTML = bannerArchivo() + subnav() + (!hayDatos() && driveOcupado ? esqueleto() : pintar());
+  main.innerHTML = bannerArchivo() + subnav() + (sec === 'tarjetas' ? accesosMisTarjetas() : '') + (!hayDatos() && driveOcupado ? esqueleto() : pintar());
   if (dibujar) dibujar();
   main.querySelectorAll('.personas .pers.on').forEach(b => { const c = b.closest('.personas'); c.scrollLeft = b.parentElement.offsetLeft - (c.clientWidth - b.offsetWidth) / 2; });   // on the phone the one picked stays in sight
   programarLinks();
