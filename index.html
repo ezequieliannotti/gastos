@@ -399,6 +399,8 @@ table.presu .concepto button { max-width:100%; min-width:0; white-space:normal; 
 .directoAnillo small{font-size:12px;color:var(--muted);font-weight:400}
 .detalleDirecto{display:flex;justify-content:space-between;gap:8px;align-items:center;width:100%;border:0;border-radius:0;border-bottom:1px solid var(--border);background:transparent;text-align:left;white-space:normal;font-size:13px;padding:10px 6px}
 .detalleDirecto b{white-space:nowrap}
+#gastosCategoria button.reng{border:0;border-bottom:1px solid var(--border);border-radius:0}
+#gastosCategoria button.reng .rnom{color:var(--accent)}
 </style>
 </head>
 <body>
@@ -2041,7 +2043,7 @@ function barraSeg(xs, campo, de) {
 function barras(xs, { max = 6, campo = '', pct = true, tope, singular = 'más' } = {}) {
   const tot = xs.reduce((a, x) => a + Math.max(0, x.v), 0), m = tope || Math.max(1, ...xs.map(x => x.v)), todas = !campo || ui[campo] || xs.length <= max + 1;
   const una = x => { const e = x.click ? 'button' : 'div';
-    return `<${e} class="barra ${x.on ? 'on' : ''} ${x.atenuada ? 'atenuada' : ''}" ${x.click ? `onclick="${x.click}" aria-pressed="${!!x.on}"` : ''}><span class="n">${esc(x.n)}</span><span class="m">${$0(x.v)}${pct ? `<small>${tot > 0 ? txtPct(Math.max(0, x.v) / tot * 100) : ''}</small>` : ''}</span>
+    return `<${e} class="barra ${x.on ? 'on' : ''} ${x.atenuada ? 'atenuada' : ''}" ${x.click ? `onclick="${x.click}" ${x.dialogo ? 'aria-haspopup="dialog"' : `aria-pressed="${!!x.on}"`}` : ''}><span class="n">${esc(x.n)}</span><span class="m">${$0(x.v)}${pct ? `<small>${tot > 0 ? txtPct(Math.max(0, x.v) / tot * 100) : ''}</small>` : ''}</span>
       <span class="p" aria-hidden="true">${(x.partes || [{ v: x.v }]).filter(p => p.v > 0).map(p => `<i class="${p.est ? 'est' : ''}" style="${p.c ? `--c:var(${p.c});` : ''}width:${(p.v / m * 100).toFixed(1)}%"></i>`).join('')}</span></${e}>`; };
   return `<div class="barras">${(todas ? xs : xs.slice(0, max)).map(una).join('')}</div>` + (campo && xs.length > max + 1 ? `<button class="txt" onclick="ui.${campo}=!ui.${campo};render()">${ui[campo] ? 'Ver solo las principales' : `Ver ${xs.length - max} ${singular}`}</button>` : '');
 }
@@ -2102,19 +2104,67 @@ const tarjetaGraf = (id, titulo, sub, cls = '', alto = '') => `<div class="card 
 function detalleFila(k, f) {
   const tot = valorPresu(k, f), yo = state.principal;
   if (!tot) return [];
+  const manual = valorManual(k, f.id) !== null;
+  const directo = (c, cat) => {
+    const parte = fracDet(c,yo);
+    return {cat, v:pesosDet(c,c.monto)*parte, desc:c.comercio || (c.tipo==='transferencia'?'Transferencia':'Pago sin nombre'),
+      origen:c.tipo==='transferencia'?'Transferencia':c.peaje?'Peaje':c.medio==='debito'?'Débito':c.prepaga?'Prepaga':'QR o cuenta',
+      fecha:c.fecha, parte, nota:c.nota, pago:c.id};
+  };
   let xs = [];
-  if (f.auto && valorManual(k, f.id) === null) {
+  if (f.auto && !manual) {
     const mes = state.meses[k];
-    if (!ORDEN_TARJ.includes(f.auto)) xs = clasMemo().filter(c => c.sit === (f.auto === 'Cuenta' ? 'cuenta' : 'transferencia') && c.mes === k && !c.fila).map(c => ({ cat: c.cat || (c.peaje ? CAT_PEAJE : ''), v: pesosDet(c, c.monto) * fracDet(c, yo) }));
-    else if (mes && mes.resumenes[f.auto]) xs = mes.gastos.filter(g => g.tarjeta === f.auto).map(g => ({ cat: g.cat || '', v: montoPesos(g, mes) * fracDe(g, yo) }));
-    else { const t = proyeccion(k, yo, clasMemo()).tarjetas.find(x => x.t === f.auto && !x.real); if (t) xs = [...t.cuotas, ...t.nuevos, ...t.repetidos].filter(x => !x.fuera).map(x => ({ cat: x.cat || '', v: x.monto })); }
-  } else xs = [{ cat: f.cat || f.nombre, v: tot }];
+    if (!ORDEN_TARJ.includes(f.auto)) xs = clasMemo().filter(c => c.sit === (f.auto === 'Cuenta' ? 'cuenta' : 'transferencia') && c.mes === k && !c.fila).map(c => directo(c,c.cat || (c.peaje ? CAT_PEAJE : '')));
+    else if (mes && mes.resumenes[f.auto]) xs = mes.gastos.filter(g => g.tarjeta === f.auto).map(g => {
+      const parte=fracDe(g,yo);
+      return {cat:g.cat || '', v:montoPesos(g,mes)*parte, desc:g.desc, origen:f.auto, fecha:g.fecha, cuota:g.cuota?'cuota '+g.cuota:'', nota:g.nota, parte, usd:g.usd*parte, gasto:g.id};
+    });
+    else {
+      const t = proyeccion(k, yo, clasMemo()).tarjetas.find(x => x.t === f.auto && !x.real);
+      if (t) xs = [...t.cuotas,...t.nuevos,...t.repetidos].filter(x=>!x.fuera).map(x=>({
+        cat:x.cat || '', v:x.monto, desc:x.d || x.desc, origen:f.auto, fecha:x.fecha, cuota:x.c, parte:x.parte, usd:x.usd, estimado:true
+      }));
+    }
+  } else if (!manual) {
+    xs=clasMemo().filter(c=>c.fila===f.id && c.mes===k && ['cuenta','transferencia'].includes(c.sit)).map(c=>({...directo(c,f.cat || f.nombre),concepto:f.nombre}));
+  } else xs = [{ cat:f.cat || f.nombre, v:tot, desc:f.nombre, origen:'Carga manual', nota:notaPresu(k,f.id) }];
   const resto = tot - xs.reduce((a, x) => a + x.v, 0);
-  if (Math.abs(resto) > 0.01) xs.push({ cat: '', v: resto });
+  if (Math.abs(resto) > 0.01) xs.push({ cat:'', v:resto, desc:f.nombre, origen:'Diferencia de cálculo' });
   return xs;
 }
+function barrasGastosMes(k,cats,inicio=false) {
+  return barras(cats.map((x,i)=>({...x,click:`verGastosCategoria('${k}',${i},this)`,dialogo:true,
+    partes:[{v:x.v,c:inicio?'--accent-strong':'--m-gas'}]})),{max:inicio?7:8,campo:inicio?'iniCats':'finCats'});
+}
+function verGastosCategoria(k,i,boton) {
+  const cats=listaCats(gastoPorCategoria(k)), cat=cats[i];
+  if(!cat) return;
+  const total=cats.reduce((a,x)=>a+Math.max(0,x.v),0);
+  const xs=state.presu.filas.filter(f=>f.tipo==='gasto').flatMap(f=>detalleFila(k,f))
+    .filter(x=>x.cat===cat.c && x.v).sort((a,b)=>(b.fecha||'').localeCompare(a.fecha||'') || b.v-a.v);
+  const bg=document.createElement('div'); bg.className='modal-bg';bg.id='gastosCategoria';
+  const fila=(x,j)=>{
+    const meta=[x.fecha && fechaCorta(x.fecha),x.origen,x.concepto,x.cuota,x.parte<1?'Tu parte':'',x.usd?'USD '+fmt.format(x.usd):'',x.estimado?'Estimado':''].filter(Boolean);
+    const tag=x.gasto || x.pago?'button':'div';
+    return `<${tag} class="reng ${tag==='button'?'toca':''}" style="width:100%;text-align:left;white-space:normal;gap:10px" data-fila="${j}"><span class="rtxt" style="min-width:0;overflow-wrap:anywhere"><span class="rnom">${esc(x.desc || 'Sin nombre')}</span><span class="mmeta">${esc(meta.join(' · '))}</span>${x.nota?`<span class="mmeta">${esc(x.nota)}</span>`:''}</span><b style="white-space:nowrap" class="${x.v<0?'c-ing':''}">${$(x.v)}</b></${tag}>`;
+  };
+  bg.innerHTML=`<div class="modal" role="dialog" aria-modal="true" aria-labelledby="tituloCategoria">
+    <div class="toolbar"><span class="muted">${mesNombre(k)}</span><span class="sp"></span><button class="small" data-cerrar>Cerrar</button></div>
+    <h3 id="tituloCategoria" style="overflow-wrap:anywhere;margin:12px 0 6px">${esc(cat.n)}</h3>
+    <b style="font-size:24px">${$(cat.v)}</b>
+    <p class="muted">${xs.length} ${xs.length===1?'movimiento':'movimientos'}${total?' · '+esc(txtPct(Math.max(0,cat.v)/total*100))+' del gráfico':''}</p>
+    ${xs.map(fila).join('')}</div>`;
+  bg.alCerrar=()=>{bg.remove();boton?.focus({preventScroll:true});};
+  bg.onclick=e=>{
+    if(e.target===bg || e.target.closest('[data-cerrar]')) return bg.alCerrar();
+    const row=e.target.closest('button[data-fila]');if(!row)return;
+    const x=xs[+row.dataset.fila];bg.remove();
+    if(x.gasto) abrirDividir(k,x.gasto); else abrirPago(x.pago);
+  };
+  document.body.append(bg);bg.querySelector('[data-cerrar]').focus({preventScroll:true});
+}
 function gastoPorCategoria(k) {
-  const t = {};
+  const t = Object.create(null);
   for (const f of state.presu.filas) if (f.tipo === 'gasto') for (const x of detalleFila(k, f)) t[x.cat] = (t[x.cat] || 0) + x.v;
   return t;
 }
@@ -2242,7 +2292,7 @@ function renderInicio() {
     <div class="card"><h2>Pendientes</h2>${filas.length ? `<div class="atencion">${filas.join('')}</div>` : `<p class="listo">${ic('check')}${pen.sinCat.length || pen.clas.some(faltaValidarCredito) ? 'Sin otros pendientes' : 'Está todo al día'}</p>`}</div>
     <div class="card"><h2>Próximos vencimientos</h2>${vs.length ? vs.map(v => `<div class="reng toca" role="button" tabindex="0" onclick="${v.real ? `ui.mes='${v.k}';irA('resumen')` : `ui.proxMes='${v.k}';irA('prox')`}" onkeydown="if(event.key==='Enter')this.click()"><span class="rtxt"><span class="rnom"><span class="tag ${v.t.toLowerCase()}">${v.t}</span> ${enDias(v.fecha)}</span><span class="mmeta">${v.aprox ? 'cerca del' : 'el'} ${fechaCorta(v.fecha).slice(0, 5)} · ${v.real ? 'resumen completo' : 'todas las personas, estimado hasta ahora'}</span></span><b>${v.real ? '' : '≈ '}${$0(v.total)}${v.usd ? `<div class="mmeta">+ U$S ${fmt.format(v.usd)}</div>` : ''}</b></div>`).join('') : '<p class="muted" style="margin:0">Cuando subas un resumen aparecen las fechas.</p>'}</div></div>`;
   const cats = listaCats(gastoPorCategoria(k));
-  h += `<div class="pila"><div class="card"><h2>En qué se fue <span class="sub">tus gastos de ${mesN}, con tarjeta y sin tarjeta</span></h2>${cats.length ? barras(cats, { max: 7, campo: 'iniCats' }) : `<p class="muted" style="margin:0">Todavía no hay gastos en ${mesN}.</p>`}</div>
+  h += `<div class="pila"><div class="card"><h2>En qué se fue <span class="sub">tus gastos de ${mesN}, con tarjeta y sin tarjeta</span></h2>${cats.length ? barrasGastosMes(k,cats,true) : `<p class="muted" style="margin:0">Todavía no hay gastos en ${mesN}.</p>`}</div>
     ${tarjetaGraf('chIni', 'Últimos meses', 'Tocá un mes para ver qué porcentaje de tus ingresos gastaste y ahorraste.')}</div></div>`;
   return h;
 }
@@ -2497,7 +2547,7 @@ function renderMensual() {
       <div class="toolbar" style="margin:12px 0 0"><button class="small" onclick="copiarMesAnterior('${k}')">${ic('copy')}Copiar lo que falte de ${mesPalabra(kA)}</button></div></div></div>`;
   const cats = listaCats(gastoPorCategoria(k)), ingX = ing.map(f => ({ n: f.nombre, v: valorPresu(k, f), partes: [{ v: valorPresu(k, f), c: '--m-ing' }] })).filter(x => x.v).sort((x, y) => y.v - x.v);
   h += `<div class="rail">${t.ingreso ? `<div class="card"><h2>${t.anterior || t.ajuste?'Uso del disponible':'A dónde va lo que entra'}</h2>${barraSeg([{ t: 'Gastos', v: t.gasto, c: '--m-gas' }, { t: 'Ahorro', v: t.ahorro, c: '--m-aho' }, { t: t.queda >= 0 ? 'Saldo libre' : 'Te pasaste', v: Math.abs(t.queda), c: t.queda >= 0 ? '--m-ing' : '--m-est' }], '', t.ingreso+t.anterior+t.ajuste)}</div>` : ''}
-    ${ingX.length > 1 ? `<div class="card"><h2>De dónde viene</h2>${barras(ingX, { max: 8 })}</div>` : ''}${cats.length ? `<div class="card"><h2>Gastos por categoría <span class="sub">los conceptos sin categoría van con su nombre</span></h2>${barras(cats.map(c => ({ ...c, partes: [{ v: c.v, c: '--m-gas' }] })), { max: 8, campo: 'finCats' })}</div>` : ''}</div></div>`;
+    ${ingX.length > 1 ? `<div class="card"><h2>De dónde viene</h2>${barras(ingX, { max: 8 })}</div>` : ''}${cats.length ? `<div class="card"><h2>Gastos por categoría <span class="sub">tocá una categoría para ver los gastos</span></h2>${barrasGastosMes(k,cats)}</div>` : ''}</div></div>`;
   return h;
 }
 
